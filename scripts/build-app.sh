@@ -25,6 +25,8 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/mzmac"
 cp "$ROOT/packaging/Info.plist" "$APP/Contents/Info.plist"
+cp "$ROOT/packaging/AppIcon.icns" "$ROOT/packaging/MenuBarIcon.png" "$ROOT/packaging/MenuBarIcon@2x.png" \
+  "$APP/Contents/Resources/"
 codesign --force --sign "$SIGN_ID" "$APP"
 
 if [ "${1:-}" = "--install" ]; then
@@ -33,6 +35,7 @@ if [ "${1:-}" = "--install" ]; then
   sleep 0.5
   rm -rf "$INSTALL_DIR/mzmac.app"
   cp -R "$APP" "$INSTALL_DIR/"
+  touch "$INSTALL_DIR/mzmac.app"   # nudge Finder/Dock to pick up the new icon
   open "$INSTALL_DIR/mzmac.app"
   echo "    running; look for the clipboard icon in the menu bar"
 fi
