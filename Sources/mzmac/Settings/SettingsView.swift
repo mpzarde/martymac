@@ -63,7 +63,7 @@ struct SettingsView: View {
         .onChange(of: launchAtLogin) { _, enabled in
             setLaunchAtLogin(enabled)
         }
-        .confirmationDialog("Delete all clipboard history?", isPresented: $confirmClear) {
+        .confirmationDialog("Delete all clipboard history? Pinned items are kept.", isPresented: $confirmClear) {
             Button("Delete All", role: .destructive) { store.clear() }
         }
     }
@@ -84,7 +84,7 @@ struct SettingsView: View {
                 try SMAppService.mainApp.unregister()
             }
         } catch {
-            NSLog("mzmac: launch at login change failed: \(error)")
+            NSLog("MartyMac: launch at login change failed: \(error)")
         }
         let actual = SMAppService.mainApp.status == .enabled
         if actual != launchAtLogin { launchAtLogin = actual }

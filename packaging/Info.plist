@@ -5,11 +5,11 @@
     <key>CFBundleIdentifier</key>
     <string>local.mzmac.app</string>
     <key>CFBundleName</key>
-    <string>mzmac</string>
+    <string>MartyMac</string>
     <key>CFBundleDisplayName</key>
-    <string>mzmac</string>
+    <string>MartyMac</string>
     <key>CFBundleExecutable</key>
-    <string>mzmac</string>
+    <string>MartyMac</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>CFBundlePackageType</key>

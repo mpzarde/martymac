@@ -66,9 +66,18 @@ struct EditorView: View {
         }
     }
 
-    /// Invisible buttons that give the tools ⌘1–⌘4 shortcuts.
+    /// Invisible buttons that give the tools ⌘1–⌘4 shortcuts, and Esc.
     private var toolShortcuts: some View {
         HStack {
+            // Esc drops text being typed; otherwise it does the same as Done.
+            Button("") {
+                if model.pendingTextOrigin != nil {
+                    model.cancelPendingText()
+                } else {
+                    model.done()
+                }
+            }
+            .keyboardShortcut(.cancelAction)
             ForEach(Array(Tool.allCases.enumerated()), id: \.element) { index, tool in
                 Button("") { model.tool = tool }
                     .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)

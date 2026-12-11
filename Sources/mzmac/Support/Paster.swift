@@ -3,7 +3,7 @@ import ApplicationServices
 import Carbon.HIToolbox
 
 /// Sends ⌘V to the frontmost app. Needs Accessibility permission; without it
-/// mzmac only puts the item on the clipboard.
+/// MartyMac only puts the item on the clipboard.
 enum Paster {
     static var canPaste: Bool { AXIsProcessTrusted() }
 

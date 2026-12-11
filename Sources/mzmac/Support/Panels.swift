@@ -1,13 +1,13 @@
 import AppKit
 import SwiftUI
 
-/// Hosting view that reacts to the first click even when mzmac isn't active.
+/// Hosting view that reacts to the first click even when MartyMac isn't active.
 final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
 /// Borderless floating panel that can take keyboard focus without activating
-/// mzmac, so the previously active app stays frontmost (needed for paste).
+/// MartyMac, so the previously active app stays frontmost (needed for paste).
 final class FloatingPanel: NSPanel {
     /// Factory rather than a custom init, so all of NSPanel's initializers stay inherited.
     static func make(size: NSSize) -> FloatingPanel {

@@ -32,7 +32,7 @@ struct MenuContent: View {
         Divider()
         SettingsLink { Text("Settings…") }
             .keyboardShortcut(",")
-        Button("Quit mzmac") { NSApp.terminate(nil) }
+        Button("Quit MartyMac") { NSApp.terminate(nil) }
             .keyboardShortcut("q")
     }
 

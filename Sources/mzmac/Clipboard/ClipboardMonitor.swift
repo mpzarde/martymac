@@ -29,7 +29,7 @@ final class ClipboardMonitor {
         }
     }
 
-    /// Call after mzmac itself writes to the pasteboard, so the write isn't re-recorded.
+    /// Call after MartyMac itself writes to the pasteboard, so the write isn't re-recorded.
     func ignoreCurrentChange() {
         lastChangeCount = NSPasteboard.general.changeCount
     }

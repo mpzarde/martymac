@@ -1,6 +1,6 @@
 import AppKit
 
-/// Clipboard history on disk: ~/Library/Application Support/mzmac/
+/// Clipboard history on disk: ~/Library/Application Support/MartyMac/
 ///   index.json   item metadata, newest first
 ///   images/      one PNG per image item
 @MainActor
@@ -16,7 +16,13 @@ final class HistoryStore: ObservableObject {
 
     init() {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        directory = support.appendingPathComponent("mzmac", isDirectory: true)
+        directory = support.appendingPathComponent("MartyMac", isDirectory: true)
+        // One-time move from the folder used before the app was renamed.
+        let legacy = support.appendingPathComponent("mzmac", isDirectory: true)
+        if !FileManager.default.fileExists(atPath: directory.path),
+           FileManager.default.fileExists(atPath: legacy.path) {
+            try? FileManager.default.moveItem(at: legacy, to: directory)
+        }
         imagesDirectory = directory.appendingPathComponent("images", isDirectory: true)
         indexURL = directory.appendingPathComponent("index.json")
         try? FileManager.default.createDirectory(at: imagesDirectory, withIntermediateDirectories: true)
@@ -56,7 +62,7 @@ final class HistoryStore: ObservableObject {
         do {
             try png.write(to: imagesDirectory.appendingPathComponent(fileName), options: .atomic)
         } catch {
-            NSLog("mzmac: could not save image: \(error)")
+            NSLog("MartyMac: could not save image: \(error)")
             return nil
         }
         let item = ClipItem(id: id, date: Date(), kind: .image, text: nil, imageFile: fileName,
@@ -67,9 +73,13 @@ final class HistoryStore: ObservableObject {
 
     private func insert(_ item: ClipItem) {
         items.insert(item, at: 0)
-        if items.count > Self.maxItems {
-            for old in items[Self.maxItems...] { deleteFile(for: old) }
-            items.removeLast(items.count - Self.maxItems)
+        // Over the limit: drop the oldest unpinned items.
+        var excess = items.count - Self.maxItems
+        while excess > 0, let index = items.lastIndex(where: { !$0.isPinned }) {
+            let old = items.remove(at: index)
+            deleteFile(for: old)
+            ThumbnailCache.shared.remove(old.id)
+            excess -= 1
         }
         scheduleSave()
     }
@@ -103,6 +113,12 @@ final class HistoryStore: ObservableObject {
         _ = bump(hash: item.hash)
     }
 
+    func togglePin(_ item: ClipItem) {
+        guard let index = items.firstIndex(where: { $0.id == item.id }) else { return }
+        items[index].pinned = items[index].isPinned ? nil : true
+        scheduleSave()
+    }
+
     // MARK: Removing
 
     func remove(_ item: ClipItem) {
@@ -112,24 +128,28 @@ final class HistoryStore: ObservableObject {
         scheduleSave()
     }
 
+    /// Deletes every unpinned item.
     func clear() {
-        for item in items { deleteFile(for: item) }
-        items.removeAll()
-        ThumbnailCache.shared.removeAll()
+        for item in items where !item.isPinned {
+            deleteFile(for: item)
+            ThumbnailCache.shared.remove(item.id)
+        }
+        items.removeAll { !$0.isPinned }
         scheduleSave()
     }
 
-    /// Drops items older than `days` (0 = keep forever).
+    /// Drops unpinned items older than `days` (0 = keep forever).
     func prune(days: Int) {
         guard days > 0 else { return }
         let cutoff = Date().addingTimeInterval(-Double(days) * 86400)
-        let expired = items.filter { $0.date < cutoff }
+        let isExpired = { (item: ClipItem) in !item.isPinned && item.date < cutoff }
+        let expired = items.filter(isExpired)
         guard !expired.isEmpty else { return }
         for item in expired {
             deleteFile(for: item)
             ThumbnailCache.shared.remove(item.id)
         }
-        items.removeAll { $0.date < cutoff }
+        items.removeAll(where: isExpired)
         scheduleSave()
     }
 

@@ -22,13 +22,18 @@ final class ScreenCapture {
         defer { isRunning = false }
 
         // First use: ask for Screen Recording, otherwise captures only show the wallpaper.
+        // macOS only shows its prompt once per app (and a rebuild with a new signature
+        // can drop the grant), so after that explain what's needed instead of doing nothing.
         if !CGPreflightScreenCaptureAccess() {
-            CGRequestScreenCaptureAccess()
+            if !CGRequestScreenCaptureAccess() {
+                NSLog("MartyMac: Screen Recording permission missing")
+                Self.explainMissingPermission()
+            }
             return nil
         }
 
         let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("mzmac-\(UUID().uuidString).png")
+            .appendingPathComponent("MartyMac-\(UUID().uuidString).png")
         defer { try? FileManager.default.removeItem(at: url) }
 
         let process = Process()
@@ -44,7 +49,7 @@ final class ScreenCapture {
                 try process.run()
             } catch {
                 process.terminationHandler = nil
-                NSLog("mzmac: screencapture failed to start: \(error)")
+                NSLog("MartyMac: screencapture failed to start: \(error)")
                 continuation.resume(returning: -1)
             }
         }
@@ -55,5 +60,23 @@ final class ScreenCapture {
               let rep = NSBitmapImageRep(data: data),
               let image = rep.cgImage else { return nil }
         return CaptureResult(cgImage: image, pointSize: rep.size, pngData: data)
+    }
+
+    @MainActor
+    private static func explainMissingPermission() {
+        NSApp.activate()
+        let alert = NSAlert()
+        alert.messageText = "MartyMac needs Screen Recording permission"
+        alert.informativeText = """
+            Turn on MartyMac in System Settings > Privacy & Security > Screen & System Audio Recording, \
+            then quit and reopen MartyMac. If MartyMac is already listed and on, remove it with − and add it again: \
+            after a rebuild macOS treats it as a new app.
+            """
+        alert.addButton(withTitle: "Open System Settings")
+        alert.addButton(withTitle: "Cancel")
+        if alert.runModal() == .alertFirstButtonReturn,
+           let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+            NSWorkspace.shared.open(url)
+        }
     }
 }

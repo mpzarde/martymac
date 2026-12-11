@@ -5,21 +5,43 @@ import SwiftUI
 final class HistoryViewModel: ObservableObject {
     let store: HistoryStore
     @Published var selectedID: UUID?
+    @Published var query = "" {
+        didSet { if query != oldValue { selectFirst() } }
+    }
+    /// Bumped on every show so the view can put focus back in the search field.
+    @Published private(set) var focusRequest = 0
 
     init(store: HistoryStore) {
         self.store = store
     }
 
+    /// The items matching the search, newest first.
+    var visibleItems: [ClipItem] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return store.items }
+        return store.items.filter { $0.matches(trimmed) }
+    }
+
     var selected: ClipItem? {
-        store.items.first { $0.id == selectedID } ?? store.items.first
+        let items = visibleItems
+        return items.first { $0.id == selectedID } ?? items.first
+    }
+
+    func prepareForShow() {
+        query = ""
+        selectFirst()
+    }
+
+    func focusSearch() {
+        focusRequest += 1
     }
 
     func selectFirst() {
-        selectedID = store.items.first?.id
+        selectedID = visibleItems.first?.id
     }
 
     func move(_ delta: Int) {
-        let items = store.items
+        let items = visibleItems
         guard !items.isEmpty else { return }
         let current = items.firstIndex { $0.id == selected?.id } ?? 0
         let next = min(max(current + delta, 0), items.count - 1)
@@ -28,10 +50,15 @@ final class HistoryViewModel: ObservableObject {
 
     /// Deletes the selected item and selects its neighbour.
     func deleteSelected() {
-        guard let item = selected, let index = store.items.firstIndex(of: item) else { return }
+        guard let item = selected, let index = visibleItems.firstIndex(of: item) else { return }
         store.remove(item)
-        let items = store.items
+        let items = visibleItems
         selectedID = items.isEmpty ? nil : items[min(index, items.count - 1)].id
+    }
+
+    func togglePinSelected() {
+        guard let item = selected else { return }
+        store.togglePin(item)
     }
 }
 
@@ -63,13 +90,14 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
     var isVisible: Bool { panel.isVisible }
 
     func show() {
-        model.selectFirst()
+        model.prepareForShow()
         if let screen = NSScreen.current {
             let frame = screen.visibleFrame
             let size = panel.frame.size
             panel.setFrameOrigin(NSPoint(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2 + frame.height * 0.05))
         }
         panel.makeKeyAndOrderFront(nil)
+        model.focusSearch()
         installKeyMonitor()
     }
 
@@ -111,6 +139,7 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
         keyMonitor = nil
     }
 
+    /// Typing goes to the search field; navigation and actions are taken here first.
     private func handle(_ event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection([.command, .option, .control])
         switch Int(event.keyCode) {
@@ -120,9 +149,13 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
         case 36, 76:                             // return, enter
             if let item = model.selected { paste(item) }
         case 53: hide()                          // esc
-        case 51, 117: model.deleteSelected()     // delete, forward delete
-        case 14 where flags.isEmpty || flags == .command: // E / ⌘E
+        case 51 where flags == .command,         // ⌘⌫
+             117 where model.query.isEmpty:      // forward delete, when there's no search text to edit
+            model.deleteSelected()
+        case 14 where flags == .command:         // ⌘E
             if let item = model.selected { edit(item) }
+        case 35 where flags == .command:         // ⌘P
+            model.togglePinSelected()
         default:
             return false
         }
@@ -135,15 +168,20 @@ private struct HistoryView: View {
     @ObservedObject var store: HistoryStore
     let onPaste: (ClipItem) -> Void
     let onEdit: (ClipItem) -> Void
+    @FocusState private var searchFocused: Bool
 
     var body: some View {
         VStack(spacing: 12) {
+            searchField
             if let item = model.selected {
                 header(item)
                 preview(item)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 strip
                     .frame(height: 104)
+            } else if !model.query.isEmpty {
+                ContentUnavailableView.search(text: model.query)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ContentUnavailableView(
                     "Clipboard history is empty",
@@ -159,6 +197,30 @@ private struct HistoryView: View {
         .overlay(RoundedRectangle(cornerRadius: 18).stroke(.white.opacity(0.12)))
     }
 
+    private var searchField: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+            TextField("Search clipboard history", text: $model.query)
+                .textFieldStyle(.plain)
+                .font(.title3)
+                .focused($searchFocused)
+            if !model.query.isEmpty {
+                Button { model.query = "" } label: {
+                    Image(systemName: "xmark.circle.fill")
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .help("Clear search")
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(Color(nsColor: .textBackgroundColor).opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
+        .onAppear { searchFocused = true }
+        .onChange(of: model.focusRequest) { _, _ in searchFocused = true }
+    }
+
     private func header(_ item: ClipItem) -> some View {
         HStack(spacing: 8) {
             Image(systemName: item.kind == .image ? "photo" : "text.alignleft")
@@ -168,6 +230,12 @@ private struct HistoryView: View {
             if let dimensions = item.dimensions { Text(dimensions) }
             if let text = item.text { Text("\(text.count) characters") }
             Spacer()
+            Button {
+                store.togglePin(item)
+            } label: {
+                Label(item.isPinned ? "Unpin" : "Pin", systemImage: item.isPinned ? "pin.slash" : "pin")
+            }
+            .help(item.isPinned ? "Unpin: let it age out normally (⌘P)" : "Pin: keep it until you delete it (⌘P)")
             if item.kind == .image {
                 Button("Edit") { onEdit(item) }
             }
@@ -209,7 +277,7 @@ private struct HistoryView: View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 10) {
-                    ForEach(store.items) { item in
+                    ForEach(model.visibleItems) { item in
                         ThumbnailCard(item: item, store: store, isSelected: item.id == model.selected?.id)
                             .id(item.id)
                             .onTapGesture(count: 2) { onPaste(item) }
@@ -230,11 +298,16 @@ private struct HistoryView: View {
         HStack(spacing: 16) {
             hint("← →", "choose")
             hint("↩", Paster.canPaste ? "paste" : "copy")
-            hint("E", "edit image")
-            hint("⌫", "delete")
+            hint("⌘P", "pin")
+            hint("⌘E", "edit image")
+            hint("⌘⌫", "delete")
             hint("esc", "close")
             Spacer()
-            Text("\(store.items.count) items")
+            if model.query.isEmpty {
+                Text("\(store.items.count) items")
+            } else {
+                Text("\(model.visibleItems.count) of \(store.items.count) items")
+            }
         }
         .font(.caption)
         .foregroundStyle(.secondary)
@@ -280,6 +353,16 @@ private struct ThumbnailCard: View {
         }
         .frame(width: 140, height: 92)
         .clipShape(RoundedRectangle(cornerRadius: 8))
+        .overlay(alignment: .topTrailing) {
+            if item.isPinned {
+                Image(systemName: "pin.fill")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(.white)
+                    .padding(4)
+                    .background(Color.accentColor, in: Circle())
+                    .padding(4)
+            }
+        }
         .overlay(
             RoundedRectangle(cornerRadius: 8)
                 .stroke(isSelected ? Color.accentColor : Color.primary.opacity(0.15), lineWidth: isSelected ? 3 : 1)

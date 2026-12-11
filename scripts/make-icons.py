@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draw mzmac's app icon and menu bar template icon with Pillow.
+"""Draw MartyMac's app icon and menu bar template icon with Pillow.
 
     python3 scripts/make-icons.py
 
