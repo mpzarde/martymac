@@ -21,16 +21,8 @@ final class ScreenCapture {
         isRunning = true
         defer { isRunning = false }
 
-        // First use: ask for Screen Recording, otherwise captures only show the wallpaper.
-        // macOS only shows its prompt once per app (and a rebuild with a new signature
-        // can drop the grant), so after that explain what's needed instead of doing nothing.
-        if !CGPreflightScreenCaptureAccess() {
-            if !CGRequestScreenCaptureAccess() {
-                NSLog("MartyMac: Screen Recording permission missing")
-                Self.explainMissingPermission()
-            }
-            return nil
-        }
+        // Without Screen Recording, captures only show the wallpaper.
+        guard Permissions.shared.ensure(.screenRecording) else { return nil }
 
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("MartyMac-\(UUID().uuidString).png")
@@ -40,6 +32,9 @@ final class ScreenCapture {
         process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
         // -i interactive; -s region only / -w window only
         process.arguments = mode == .region ? ["-i", "-s", url.path] : ["-i", "-w", url.path]
+        let errors = Pipe()
+        process.standardError = errors
+        Log.info("capture \(mode): starting screencapture")
 
         let status: Int32 = await withCheckedContinuation { continuation in
             process.terminationHandler = { finished in
@@ -49,34 +44,29 @@ final class ScreenCapture {
                 try process.run()
             } catch {
                 process.terminationHandler = nil
-                NSLog("MartyMac: screencapture failed to start: \(error)")
+                Log.info("screencapture failed to start: \(error)")
                 continuation.resume(returning: -1)
             }
         }
 
-        // Esc cancels: screencapture exits without writing the file.
+        let stderr = String(data: errors.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let fileExists = FileManager.default.fileExists(atPath: url.path)
+        Log.info("capture \(mode): status \(status), file \(fileExists ? "written" : "missing")"
+                 + (stderr.isEmpty ? "" : ", stderr: \(stderr)"))
+
+        // Esc cancels: screencapture exits cleanly without writing the file.
+        if status == 0 && !fileExists { return nil }
+
         guard status == 0,
               let data = try? Data(contentsOf: url),
               let rep = NSBitmapImageRep(data: data),
-              let image = rep.cgImage else { return nil }
-        return CaptureResult(cgImage: image, pointSize: rep.size, pngData: data)
-    }
-
-    @MainActor
-    private static func explainMissingPermission() {
-        NSApp.activate()
-        let alert = NSAlert()
-        alert.messageText = "MartyMac needs Screen Recording permission"
-        alert.informativeText = """
-            Turn on MartyMac in System Settings > Privacy & Security > Screen & System Audio Recording, \
-            then quit and reopen MartyMac. If MartyMac is already listed and on, remove it with − and add it again: \
-            after a rebuild macOS treats it as a new app.
-            """
-        alert.addButton(withTitle: "Open System Settings")
-        alert.addButton(withTitle: "Cancel")
-        if alert.runModal() == .alertFirstButtonReturn,
-           let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
-            NSWorkspace.shared.open(url)
+              let image = rep.cgImage else {
+            // The user picked something but no image came back: almost always
+            // Screen Recording not being in effect for MartyMac.
+            Permissions.shared.explainFailure(.screenRecording)
+            return nil
         }
+        return CaptureResult(cgImage: image, pointSize: rep.size, pngData: data)
     }
 }

@@ -24,21 +24,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 struct MenuContent: View {
     @ObservedObject var hotKeys: HotKeySettings
+    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
-        Button(label("Clipboard History", .history)) { AppController.shared.toggleHistory() }
-        Button(label("Capture Region", .region)) { AppController.shared.capture(.region) }
-        Button(label("Capture Window", .window)) { AppController.shared.capture(.window) }
+        Button("Clipboard History") { AppController.shared.toggleHistory() }
+            .globalShortcut(hotKeys.bindings[.history])
+        Button("Capture Region") { AppController.shared.capture(.region) }
+            .globalShortcut(hotKeys.bindings[.region])
+        Button("Capture Window") { AppController.shared.capture(.window) }
+            .globalShortcut(hotKeys.bindings[.window])
         Divider()
-        SettingsLink { Text("Settings…") }
+        Button("About MartyMac") { AppInfo.showAbout() }
+        Button("Settings…") { showSettings() }
             .keyboardShortcut(",")
+        Divider()
         Button("Quit MartyMac") { NSApp.terminate(nil) }
             .keyboardShortcut("q")
     }
+}
 
-    private func label(_ title: String, _ action: HotKeyAction) -> String {
-        guard let hotKey = hotKeys.bindings[action] else { return title }
-        return "\(title)    \(hotKey.display)"
+extension MenuContent {
+    /// MartyMac has no Dock icon, so it's usually not the active app: without this a
+    /// Settings window that was opened before reappears behind other apps' windows.
+    private func showSettings() {
+        NSApp.activate()
+        openSettings()
+        DispatchQueue.main.async {
+            NSApp.windows
+                .first { $0.identifier?.rawValue == "com_apple_SwiftUI_Settings_window" }?
+                .showInFront()
+        }
+    }
+}
+
+private extension View {
+    /// Shows a global shortcut right-aligned in the menu, the native way.
+    @ViewBuilder
+    func globalShortcut(_ hotKey: HotKey?) -> some View {
+        if let hotKey, let shortcut = hotKey.keyboardShortcut {
+            keyboardShortcut(shortcut)
+        } else {
+            self
+        }
     }
 }
 

@@ -26,23 +26,24 @@ All three can be changed in **Settings** (menu bar icon > Settings…).
 * `↩` or a double-click pastes into the app you were in. Without Accessibility permission it only copies
 * `⌘P`, or the **Pin** button, pins the item: pinned items are never aged out, trimmed or removed by Clear History
 * `⌘E`, or a double-click on the preview, opens the image in the editor
-* `⌘⌫` deletes the item
-* `esc`, or clicking outside, closes the panel
+* `⌘⌫` deletes the item; `⌘Z` brings it back
+* `⎋` (Esc), or clicking outside, closes the panel
 
 **After a screenshot,** a thumbnail appears in the bottom-right corner for about 6 seconds. The image is already on the clipboard. Click the thumbnail to annotate, or ignore it.
 
 **In the editor:**
-* Tools: **Arrow**, **Text**, **Highlight** and **Blur** (⌘1–⌘4), plus a few colors.
+* Tools: **Arrow**, **Text**, **Highlight** and **Blur** (⌘1–⌘4). **Color** sets the mark color (yellow to start); the ▾ beside **Arrow** sets how thick new arrows are (Thin, Medium, Thick).
 * Drag on the image to draw an arrow, highlight or blur. With Text, click where the text should go, type, then press Return.
 * ⌘Z / ⇧⌘Z undo and redo.
-* **Done** (⌘↩, or `esc`) copies the annotated image to the clipboard and closes. While typing text, `esc` discards that text instead. **Copy** (⇧⌘C) copies and keeps the editor open. **Save…** (⌘S) writes a PNG.
+* **Done** (Return, or ⌘↩) copies the annotated image to the clipboard and closes. While typing text, Return finishes the text instead. **Copy** (⇧⌘C) copies and keeps the editor open. **Save…** (⌘S) writes a PNG.
+* **Cancel** (Esc) closes the editor without copying. While typing text, Esc discards that text instead. Closing with annotations you haven't copied or saved (Esc, ⌘W or the close button) asks first.
 * Annotated images are added to the history as new items, so the original is kept.
 
 **Settings:**
 * Keep items for 1, 3, 7 (default), 14, 30 or 90 days, or forever. Pinned items are always kept.
 * The three shortcuts.
-* Launch at login.
-* Grant Accessibility, which is needed to paste directly into the app you were in.
+* Open at Login.
+* See and turn on permissions (Screen Recording, Accessibility) in one place. Changes made in System Settings show up straight away.
 
 ## Build and install
 
@@ -56,8 +57,10 @@ cd ~/projects/mzmac
 
 On first use macOS will ask for:
 
-* **Screen Recording**, on the first screenshot. Allow it in System Settings > Privacy & Security > Screen & System Audio Recording, then take the screenshot again. macOS may want MartyMac relaunched.
-* **Accessibility**, optional, to paste on ↩. Use Settings > "Grant Accessibility…".
+* **Screen Recording**, on the first screenshot. MartyMac explains why, then shows macOS's prompt. Allow it, then take the screenshot again.
+* **Accessibility**, optional, to paste on ↩.
+
+Both are listed under Settings > Permissions with a **Turn On…** button. The first time, it shows macOS's own prompt; after that (macOS prompts only once per app) it opens the right page in System Settings. MartyMac notices the change by itself.
 
 With an ad-hoc signature, macOS can treat every rebuild as a new app and ask again. Signing with an Apple Development certificate avoids that. The build script picks the certificate from, in order:
 
@@ -74,7 +77,7 @@ Otherwise it signs ad-hoc.
 ./scripts/uninstall.sh --keep-data  # same, but keeps history and settings
 ```
 
-If you turned on Launch at login, also check System Settings > General > Login Items.
+If you turned on Open at Login, also check System Settings > General > Login Items.
 
 ## How it works
 

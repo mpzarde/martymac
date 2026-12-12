@@ -3,26 +3,45 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 @MainActor
-final class EditorModel: ObservableObject {
+/// Observable (not ObservableObject): SwiftUI re-renders only the views that read
+/// a property that changed, so e.g. drawing doesn't rebuild the toolbar buttons
+/// (rebuilding them under a visible tooltip left the tooltip stuck on screen).
+@Observable
+final class EditorModel {
     let image: CGImage
     let pointSize: CGSize
     let pixelated: CGImage
 
-    @Published var annotations: [Annotation] = []
-    @Published private(set) var redoStack: [Annotation] = []
-    @Published var tool: Tool = .arrow
-    @Published var color: MarkColor = .red
-    @Published var draft: Annotation?
-    @Published var pendingTextOrigin: CGPoint?
-    @Published var pendingText = ""
+    var annotations: [Annotation] = []
+    private(set) var redoStack: [Annotation] = []
+    var tool: Tool = .arrow
+    var color: MarkColor = .yellow
+    var arrowWidth: ArrowWidth = .medium
+    var draft: Annotation?
+    var pendingTextOrigin: CGPoint?
+    var pendingText = ""
+    /// True when there are annotations that haven't been copied or saved.
+    private(set) var isDirty = false {
+        didSet { if isDirty != oldValue { onDirtyChange?(isDirty) } }
+    }
 
     /// Called with the flattened image when the user copies or finishes.
-    var onCopy: ((CGImage, CGSize) -> Void)?
-    var onClose: (() -> Void)?
+    @ObservationIgnored var onCopy: ((CGImage, CGSize) -> Void)?
+    /// Closes the window unconditionally (after Done).
+    @ObservationIgnored var onClose: (() -> Void)?
+    /// Asks the window to close; it confirms first if there are unsaved changes.
+    @ObservationIgnored var onRequestClose: (() -> Void)?
+    /// Called when `isDirty` changes.
+    @ObservationIgnored var onDirtyChange: ((Bool) -> Void)?
 
-    init(image: CGImage, pointSize: CGSize) {
+    /// The image's name, e.g. "Screenshot 2026-12-11 at 14.03.22": the window title
+    /// and the name the Save panel suggests.
+    let name: String
+
+    init(image: CGImage, pointSize: CGSize, name: String) {
         self.image = image
         self.pointSize = pointSize
+        self.name = name
         self.pixelated = Renderer.pixelated(image)
     }
 
@@ -31,9 +50,15 @@ final class EditorModel: ObservableObject {
     /// Pixels per point (2 for Retina captures).
     var backingScale: CGFloat { pointSize.width > 0 ? pixelSize.width / pointSize.width : 1 }
 
-    var lineWidth: CGFloat { max(3, 3 * backingScale, min(pixelSize.width, pixelSize.height) / 220) }
+    /// The Medium arrow width for this image; Thin and Thick scale it.
+    private var baseLineWidth: CGFloat { max(3, 3 * backingScale, min(pixelSize.width, pixelSize.height) / 220) }
 
     var fontSize: CGFloat { max(16 * backingScale, min(pixelSize.width, pixelSize.height) / 28) }
+
+    /// Unsaved work, including text still being typed.
+    var hasUnsavedChanges: Bool {
+        isDirty || !pendingText.trimmingCharacters(in: .whitespaces).isEmpty
+    }
 
     var canUndo: Bool { !annotations.isEmpty || pendingTextOrigin != nil }
     var canRedo: Bool { !redoStack.isEmpty }
@@ -77,7 +102,7 @@ final class EditorModel: ObservableObject {
         let rect = CGRect(x: min(start.x, end.x), y: min(start.y, end.y),
                           width: abs(end.x - start.x), height: abs(end.y - start.y))
         switch tool {
-        case .arrow: return .arrow(start, end)
+        case .arrow: return .arrow(start, end, max(1, baseLineWidth * arrowWidth.scale))
         case .highlight: return .highlight(rect)
         case .blur: return .blur(rect)
         case .text: return .text(end, "", fontSize)
@@ -87,6 +112,7 @@ final class EditorModel: ObservableObject {
     private func add(_ annotation: Annotation) {
         annotations.append(annotation)
         redoStack.removeAll()
+        isDirty = true
     }
 
     func undo() {
@@ -94,12 +120,14 @@ final class EditorModel: ObservableObject {
             cancelPendingText()
         } else if let last = annotations.popLast() {
             redoStack.append(last)
+            isDirty = true
         }
     }
 
     func redo() {
         guard let next = redoStack.popLast() else { return }
         annotations.append(next)
+        isDirty = true
     }
 
     // MARK: Output
@@ -107,12 +135,13 @@ final class EditorModel: ObservableObject {
     func flattened() -> CGImage? {
         commitPendingText()
         if annotations.isEmpty { return image }
-        return Renderer.render(base: image, pixelated: pixelated, annotations: annotations, lineWidth: lineWidth)
+        return Renderer.render(base: image, pixelated: pixelated, annotations: annotations)
     }
 
     func copy() {
         guard let result = flattened() else { return }
         onCopy?(result, pointSize)
+        isDirty = false
     }
 
     func done() {
@@ -120,17 +149,26 @@ final class EditorModel: ObservableObject {
         onClose?()
     }
 
+    /// Esc: drop text being typed; otherwise close without copying (confirming
+    /// first if there are unsaved annotations).
+    func cancel() {
+        if pendingTextOrigin != nil {
+            cancelPendingText()
+        } else {
+            onRequestClose?()
+        }
+    }
+
     func save() {
         guard let result = flattened(), let png = ImageUtil.pngData(result, pointSize: pointSize) else { return }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
-        panel.nameFieldStringValue = "Screenshot \(formatter.string(from: Date())).png"
+        panel.nameFieldStringValue = "\(name).png"
         panel.directoryURL = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             try png.write(to: url, options: .atomic)
+            isDirty = false
         } catch {
             NSAlert(error: error).runModal()
         }

@@ -48,10 +48,10 @@ enum Renderer {
 
     // MARK: SwiftUI canvas (context already scaled to image pixels)
 
-    static func draw(_ annotation: Annotation, in context: GraphicsContext, pixelated: Image, imageRect: CGRect, lineWidth: CGFloat) {
+    static func draw(_ annotation: Annotation, in context: GraphicsContext, pixelated: Image, imageRect: CGRect) {
         let color = annotation.color.color
         switch annotation.kind {
-        case let .arrow(start, end):
+        case let .arrow(start, end, lineWidth):
             let parts = arrowParts(from: start, to: end, width: lineWidth)
             context.stroke(Path(parts.shaft), with: .color(color), style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
             context.fill(Path(parts.head), with: .color(color))
@@ -76,7 +76,7 @@ enum Renderer {
 
     // MARK: Export
 
-    static func render(base: CGImage, pixelated: CGImage, annotations: [Annotation], lineWidth: CGFloat) -> CGImage? {
+    static func render(base: CGImage, pixelated: CGImage, annotations: [Annotation]) -> CGImage? {
         let width = base.width, height = base.height
         let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
         guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
@@ -89,17 +89,17 @@ enum Renderer {
         context.translateBy(x: 0, y: size.height)
         context.scaleBy(x: 1, y: -1)
         for annotation in ordered(annotations) {
-            draw(annotation, in: context, pixelated: pixelated, size: size, lineWidth: lineWidth)
+            draw(annotation, in: context, pixelated: pixelated, size: size)
         }
         return context.makeImage()
     }
 
-    private static func draw(_ annotation: Annotation, in context: CGContext, pixelated: CGImage, size: CGSize, lineWidth: CGFloat) {
+    private static func draw(_ annotation: Annotation, in context: CGContext, pixelated: CGImage, size: CGSize) {
         let nsColor = annotation.color.nsColor
         context.saveGState()
         defer { context.restoreGState() }
         switch annotation.kind {
-        case let .arrow(start, end):
+        case let .arrow(start, end, lineWidth):
             let parts = arrowParts(from: start, to: end, width: lineWidth)
             context.setStrokeColor(nsColor.cgColor)
             context.setLineWidth(lineWidth)

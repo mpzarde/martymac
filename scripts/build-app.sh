@@ -80,6 +80,9 @@ rm -rf "$APP" "$ROOT/build/mzmac.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/$NAME"
 cp "$ROOT/packaging/Info.plist" "$APP/Contents/Info.plist"
+# The version lives in Sources/mzmac/App/AppInfo.swift; stamp it into the bundle.
+VERSION="$(sed -n 's/.*static let version = "\(.*\)".*/\1/p' "$ROOT/Sources/mzmac/App/AppInfo.swift")"
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$APP/Contents/Info.plist"
 cp "$ROOT/packaging/AppIcon.icns" "$ROOT/packaging/MenuBarIcon.png" "$ROOT/packaging/MenuBarIcon@2x.png" \
   "$APP/Contents/Resources/"
 codesign --force --sign "$SIGN_ID" "$APP"

@@ -23,6 +23,9 @@ rm -rf "$INSTALL_DIR/MartyMac.app" "$INSTALL_DIR/mzmac.app"
 echo "==> Resetting permissions"
 tccutil reset ScreenCapture "$BUNDLE_ID" >/dev/null 2>&1
 tccutil reset Accessibility "$BUNDLE_ID" >/dev/null 2>&1
+# So a reinstall gets macOS's own prompts again, even with --keep-data.
+defaults delete "$BUNDLE_ID" permission.asked.screenRecording >/dev/null 2>&1
+defaults delete "$BUNDLE_ID" permission.asked.accessibility >/dev/null 2>&1
 
 if [ "${1:-}" = "--keep-data" ]; then
   echo "    kept history in $SUPPORT/MartyMac and settings"

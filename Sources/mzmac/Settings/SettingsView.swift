@@ -7,7 +7,7 @@ struct SettingsView: View {
 
     @AppStorage(AppController.retentionKey) private var retentionDays = AppController.defaultRetentionDays
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
-    @State private var canPaste = Paster.canPaste
+    @ObservedObject private var permissions = Permissions.shared
     @State private var confirmClear = false
 
     private let retentionChoices = [1, 3, 7, 14, 30, 90, 0]
@@ -34,16 +34,38 @@ struct SettingsView: View {
                 }
             }
 
-            Section("General") {
-                Toggle("Launch at login", isOn: $launchAtLogin)
-                LabeledContent("Paste into the front app") {
-                    if canPaste {
-                        Label("Enabled", systemImage: "checkmark.circle.fill")
-                            .foregroundStyle(.green)
-                    } else {
-                        Button("Grant Accessibility…") { Paster.requestAccess() }
+            Section {
+                ForEach(Permission.allCases) { permission in
+                    LabeledContent {
+                        if permissions.isGranted(permission) {
+                            Label("On", systemImage: "checkmark.circle.fill")
+                                .foregroundStyle(.green)
+                        } else {
+                            Button("Turn On…") { permissions.request(permission) }
+                        }
+                    } label: {
+                        Text(permission.title)
+                        Text(permission.purpose)
+                        if !permissions.isGranted(permission) && permissions.hasAsked(permission) {
+                            HStack(spacing: 4) {
+                                Text("Already on in System Settings?")
+                                Button("Reset") { permissions.reset(permission) }
+                                    .buttonStyle(.link)
+                                    .help("Removes MartyMac's \(permission.title) entry so you can turn it on again")
+                            }
+                        }
                     }
                 }
+            } header: {
+                Text("Permissions")
+            } footer: {
+                Text("Changes made in System Settings show up here automatically.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section("General") {
+                Toggle("Open at Login", isOn: $launchAtLogin)
             }
         }
         .formStyle(.grouped)
@@ -51,11 +73,8 @@ struct SettingsView: View {
         .fixedSize(horizontal: false, vertical: true)
         .onAppear {
             NSApp.activate()
-            canPaste = Paster.canPaste
+            permissions.refresh()
             launchAtLogin = SMAppService.mainApp.status == .enabled
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            canPaste = Paster.canPaste
         }
         .onChange(of: retentionDays) { _, days in
             store.prune(days: days)
@@ -84,7 +103,7 @@ struct SettingsView: View {
                 try SMAppService.mainApp.unregister()
             }
         } catch {
-            NSLog("MartyMac: launch at login change failed: \(error)")
+            Log.info("launch at login change failed: \(error)")
         }
         let actual = SMAppService.mainApp.status == .enabled
         if actual != launchAtLogin { launchAtLogin = actual }

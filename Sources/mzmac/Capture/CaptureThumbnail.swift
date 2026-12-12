@@ -84,7 +84,8 @@ private struct CaptureThumbnailView: View {
                 }
             if hovering {
                 Button(action: onClose) {
-                    Image(systemName: "xmark.circle.fill")
+                    Label("Close", systemImage: "xmark.circle.fill")
+                        .labelStyle(.iconOnly)
                         .font(.title3)
                         .symbolRenderingMode(.palette)
                         .foregroundStyle(.white, .black.opacity(0.6))

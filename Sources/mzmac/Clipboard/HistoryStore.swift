@@ -12,6 +12,8 @@ final class HistoryStore: ObservableObject {
     private let directory: URL
     private let imagesDirectory: URL
     private let indexURL: URL
+    /// Images of deleted items wait here so a delete can be undone; emptied at launch.
+    private let deletedDirectory: URL
     private var saveWork: DispatchWorkItem?
 
     init() {
@@ -25,7 +27,10 @@ final class HistoryStore: ObservableObject {
         }
         imagesDirectory = directory.appendingPathComponent("images", isDirectory: true)
         indexURL = directory.appendingPathComponent("index.json")
+        deletedDirectory = directory.appendingPathComponent("recently-deleted", isDirectory: true)
+        try? FileManager.default.removeItem(at: deletedDirectory)
         try? FileManager.default.createDirectory(at: imagesDirectory, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: deletedDirectory, withIntermediateDirectories: true)
     }
 
     func load() {
@@ -62,7 +67,7 @@ final class HistoryStore: ObservableObject {
         do {
             try png.write(to: imagesDirectory.appendingPathComponent(fileName), options: .atomic)
         } catch {
-            NSLog("MartyMac: could not save image: \(error)")
+            Log.info("could not save image: \(error)")
             return nil
         }
         let item = ClipItem(id: id, date: Date(), kind: .image, text: nil, imageFile: fileName,
@@ -121,11 +126,41 @@ final class HistoryStore: ObservableObject {
 
     // MARK: Removing
 
-    func remove(_ item: ClipItem) {
-        deleteFile(for: item)
-        items.removeAll { $0.id == item.id }
+    /// What `restore` needs to put a deleted item back where it was.
+    struct Removal {
+        let item: ClipItem
+        let index: Int
+    }
+
+    /// Deletes an item, keeping its image aside so `restore` can undo it.
+    @discardableResult
+    func remove(_ item: ClipItem) -> Removal? {
+        guard let index = items.firstIndex(where: { $0.id == item.id }) else { return nil }
+        if let url = imageURL(for: item), let file = item.imageFile {
+            try? FileManager.default.moveItem(at: url, to: deletedDirectory.appendingPathComponent(file))
+        }
+        items.remove(at: index)
         ThumbnailCache.shared.remove(item.id)
         scheduleSave()
+        return Removal(item: item, index: index)
+    }
+
+    /// Undoes `remove`. Returns false if the item can't come back (e.g. it was
+    /// copied again in the meantime, so it's already in the history).
+    @discardableResult
+    func restore(_ removal: Removal) -> Bool {
+        let item = removal.item
+        guard !items.contains(where: { $0.hash == item.hash }) else { return false }
+        if let url = imageURL(for: item), let file = item.imageFile {
+            do {
+                try FileManager.default.moveItem(at: deletedDirectory.appendingPathComponent(file), to: url)
+            } catch {
+                return false
+            }
+        }
+        items.insert(item, at: min(removal.index, items.count))
+        scheduleSave()
+        return true
     }
 
     /// Deletes every unpinned item.

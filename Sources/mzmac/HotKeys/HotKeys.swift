@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import SwiftUI
 
 enum HotKeyAction: String, CaseIterable, Identifiable {
     case history, region, window
@@ -65,6 +66,31 @@ struct HotKey: Codable, Equatable {
         if let name = specialKeys[Int(event.keyCode)] { return name }
         let characters = event.characters(byApplyingModifiers: []) ?? ""
         return characters.isEmpty ? "#\(event.keyCode)" : characters.uppercased()
+    }
+
+    /// The same shortcut as SwiftUI sees it, for showing in menus. Nil for keys
+    /// SwiftUI can't express.
+    var keyboardShortcut: KeyboardShortcut? {
+        var modifiers: SwiftUI.EventModifiers = []
+        if flags.contains(.command) { modifiers.insert(.command) }
+        if flags.contains(.shift) { modifiers.insert(.shift) }
+        if flags.contains(.option) { modifiers.insert(.option) }
+        if flags.contains(.control) { modifiers.insert(.control) }
+        let special: [Int: KeyEquivalent] = [
+            kVK_Space: .space, kVK_Return: .return, kVK_Tab: .tab, kVK_Delete: .delete,
+            kVK_ForwardDelete: .deleteForward, kVK_LeftArrow: .leftArrow, kVK_RightArrow: .rightArrow,
+            kVK_UpArrow: .upArrow, kVK_DownArrow: .downArrow, kVK_Home: .home, kVK_End: .end,
+            kVK_PageUp: .pageUp, kVK_PageDown: .pageDown,
+        ]
+        let functionKeys = [kVK_F1, kVK_F2, kVK_F3, kVK_F4, kVK_F5, kVK_F6,
+                            kVK_F7, kVK_F8, kVK_F9, kVK_F10, kVK_F11, kVK_F12]
+        let code = Int(keyCode)
+        if let key = special[code] { return KeyboardShortcut(key, modifiers: modifiers) }
+        if let n = functionKeys.firstIndex(of: code), let scalar = UnicodeScalar(NSF1FunctionKey + n) {
+            return KeyboardShortcut(KeyEquivalent(Character(scalar)), modifiers: modifiers)
+        }
+        guard key.count == 1, let character = key.lowercased().first else { return nil }
+        return KeyboardShortcut(KeyEquivalent(character), modifiers: modifiers)
     }
 
     static func with(_ keyCode: Int, _ flags: NSEvent.ModifierFlags, _ key: String) -> HotKey {

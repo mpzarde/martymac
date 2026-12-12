@@ -18,7 +18,8 @@ struct HotKeyRecorder: View {
                 Button {
                     settings.set(nil, for: action)
                 } label: {
-                    Image(systemName: "xmark.circle.fill")
+                    Label("Remove Shortcut", systemImage: "xmark.circle.fill")
+                        .labelStyle(.iconOnly)
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
@@ -28,6 +29,7 @@ struct HotKeyRecorder: View {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .foregroundStyle(.yellow)
                     .help("Another app is already using this shortcut")
+                    .accessibilityLabel("Another app is already using this shortcut")
             }
         }
         .onDisappear { stop() }

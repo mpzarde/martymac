@@ -1,95 +1,209 @@
 import SwiftUI
 
 struct EditorView: View {
-    @ObservedObject var model: EditorModel
+    let model: EditorModel
+
+    /// Wide enough for the whole toolbar, so Cancel and Done never overflow.
+    static let minWidth: CGFloat = 800
 
     var body: some View {
-        VStack(spacing: 0) {
-            toolbar
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-            Divider()
-            EditorCanvas(model: model)
-                .background(Color(nsColor: .underPageBackgroundColor))
-        }
-        .frame(minWidth: 640, minHeight: 420)
-        .background(toolShortcuts)
-    }
-
-    private var toolbar: some View {
-        HStack(spacing: 14) {
-            Picker("Tool", selection: $model.tool) {
-                ForEach(Tool.allCases) { tool in
-                    Label(tool.title, systemImage: tool.symbol).tag(tool)
+        EditorCanvas(model: model)
+            .background(Color(nsColor: .underPageBackgroundColor))
+            .frame(minWidth: Self.minWidth, minHeight: 420)
+            .background(EditorShortcuts(model: model))
+            // Items are listed one by one: a ForEach in a customizable toolbar can pair
+            // items with the wrong toolbar slots when it refreshes.
+            .toolbar(id: "editor") {
+                // All annotation tools in one item so they always stay together
+                // (SwiftUI moves grouped controls to the trailing side on its own).
+                ToolbarItem(id: "tools", placement: .navigation) { ToolPicker(model: model) }
+                ToolbarItem(id: "color", placement: .navigation) { ColorMenu(model: model) }
+                ToolbarItem(id: "undo", placement: .primaryAction) { UndoButton(model: model) }
+                ToolbarItem(id: "redo", placement: .primaryAction) { RedoButton(model: model) }
+                ToolbarItem(id: "save", placement: .primaryAction) {
+                    Button { model.save() } label: { Label("Save…", systemImage: "square.and.arrow.down") }
+                        .help("Save as PNG (⌘S)")
+                }
+                ToolbarItem(id: "copy", placement: .primaryAction) {
+                    Button { model.copy() } label: { Label("Copy", systemImage: "doc.on.doc") }
+                        .help("Copy to clipboard and keep editing (⇧⌘C)")
+                }
+                ToolbarItem(id: "cancel", placement: .primaryAction) {
+                    // Labels (shown as text only) give the toolbar items names for the
+                    // overflow menu and "Icon and Text" mode.
+                    Button { model.cancel() } label: { Label("Cancel", systemImage: "xmark").labelStyle(.titleOnly) }
+                        .help("Close without copying (Esc)")
+                }
+                ToolbarItem(id: "done", placement: .primaryAction) {
+                    Button { model.done() } label: { Label("Done", systemImage: "checkmark").labelStyle(.titleOnly) }
+                        .modifier(ProminentButtonStyle())
+                        .help("Copy to clipboard and close (Return)")
                 }
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
-            .help("⌘1 Arrow · ⌘2 Text · ⌘3 Highlight · ⌘4 Blur")
+    }
+}
 
-            HStack(spacing: 6) {
-                ForEach(MarkColor.allCases) { mark in
-                    Circle()
-                        .fill(mark.color)
-                        .overlay(Circle().stroke(Color.primary.opacity(0.25), lineWidth: 1))
-                        .frame(width: 18, height: 18)
-                        .padding(3)
-                        .overlay(Circle().stroke(Color.accentColor, lineWidth: model.color == mark ? 2 : 0))
-                        .contentShape(Circle())
-                        .onTapGesture { model.color = mark }
-                        .help(mark.rawValue.capitalized)
+// Each toolbar control is its own view reading only what it shows, so a change
+// elsewhere (a new stroke, say) doesn't re-render it. EditorView itself reads no
+// model state, so the toolbar isn't rebuilt while you draw.
+
+/// Arrow ▾ · Text · Highlight · Blur: icon buttons, the selected tool filled with
+/// the accent color. The ▾ beside Arrow sets the width of new arrows (and picks
+/// the Arrow tool).
+private struct ToolPicker: View {
+    let model: EditorModel
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(Array(Tool.allCases.enumerated()), id: \.element) { index, tool in
+                ToolButton(model: model, tool: tool, number: index + 1)
+                if tool == .arrow { ArrowWidthMenu(model: model) }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Tools")
+    }
+}
+
+private struct ToolButton: View {
+    let model: EditorModel
+    let tool: Tool
+    let number: Int
+
+    var body: some View {
+        let selected = model.tool == tool
+        Button { model.tool = tool } label: {
+            Image(systemName: tool.symbol)
+                .font(.system(size: 14, weight: .medium))
+                .frame(width: 30, height: 26)
+                .foregroundStyle(selected ? Color.white : Color.primary)
+                .background(RoundedRectangle(cornerRadius: 6).fill(selected ? Color.accentColor : Color.clear))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("\(tool.title) (⌘\(number))")
+        .accessibilityLabel(tool.title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+private struct ArrowWidthMenu: View {
+    let model: EditorModel
+
+    var body: some View {
+        Menu {
+            ForEach(ArrowWidth.allCases) { width in
+                Toggle(isOn: Binding(get: { model.arrowWidth == width },
+                                     set: { if $0 { model.arrowWidth = width; model.tool = .arrow } })) {
+                    Label { Text(width.title) } icon: { Image(nsImage: width.sample) }
                 }
             }
-            .opacity(model.tool == .blur ? 0.35 : 1)
-
-            Spacer()
-
-            Button { model.undo() } label: { Image(systemName: "arrow.uturn.backward") }
-                .keyboardShortcut("z", modifiers: .command)
-                .disabled(!model.canUndo)
-                .help("Undo (⌘Z)")
-            Button { model.redo() } label: { Image(systemName: "arrow.uturn.forward") }
-                .keyboardShortcut("z", modifiers: [.command, .shift])
-                .disabled(!model.canRedo)
-                .help("Redo (⇧⌘Z)")
-
-            Button("Save…") { model.save() }
-                .keyboardShortcut("s", modifiers: .command)
-            Button("Copy") { model.copy() }
-                .keyboardShortcut("c", modifiers: [.command, .shift])
-                .help("Copy to clipboard (⇧⌘C)")
-            Button("Done") { model.done() }
-                .keyboardShortcut(.return, modifiers: .command)
-                .buttonStyle(.borderedProminent)
-                .help("Copy to clipboard and close (⌘↩)")
+        } label: {
+            Image(systemName: "chevron.down")
+                .font(.system(size: 9, weight: .semibold))
         }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .frame(width: 14)
+        .help("Arrow width: \(model.arrowWidth.title)")
+        .accessibilityLabel("Arrow Width")
+        .accessibilityValue(model.arrowWidth.title)
     }
+}
 
-    /// Invisible buttons that give the tools ⌘1–⌘4 shortcuts, and Esc.
-    private var toolShortcuts: some View {
+private struct UndoButton: View {
+    let model: EditorModel
+
+    var body: some View {
+        Button { model.undo() } label: { Label("Undo", systemImage: "arrow.uturn.backward") }
+            .disabled(!model.canUndo)
+            .help("Undo (⌘Z)")
+    }
+}
+
+private struct RedoButton: View {
+    let model: EditorModel
+
+    var body: some View {
+        Button { model.redo() } label: { Label("Redo", systemImage: "arrow.uturn.forward") }
+            .disabled(!model.canRedo)
+            .help("Redo (⇧⌘Z)")
+    }
+}
+
+/// Keyboard shortcuts live in invisible buttons rather than on the toolbar items,
+/// so they keep working when the toolbar is customized or items overflow.
+private struct EditorShortcuts: View {
+    let model: EditorModel
+
+    var body: some View {
         HStack {
-            // Esc drops text being typed; otherwise it does the same as Done.
-            Button("") {
-                if model.pendingTextOrigin != nil {
-                    model.cancelPendingText()
-                } else {
-                    model.done()
-                }
-            }
-            .keyboardShortcut(.cancelAction)
+            // Esc cancels: drops text being typed, otherwise closes without copying.
+            Button("") { model.cancel() }
+                .keyboardShortcut(.cancelAction)
+            // Return is Done, except while typing text, where it finishes the text.
+            Button("") { model.done() }
+                .keyboardShortcut(.defaultAction)
+                .disabled(model.pendingTextOrigin != nil)
+            Button("") { model.done() }
+                .keyboardShortcut(.return, modifiers: .command)
             ForEach(Array(Tool.allCases.enumerated()), id: \.element) { index, tool in
                 Button("") { model.tool = tool }
                     .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
             }
+            Button("") { model.undo() }
+                .keyboardShortcut("z", modifiers: .command)
+                .disabled(!model.canUndo)
+            Button("") { model.redo() }
+                .keyboardShortcut("z", modifiers: [.command, .shift])
+                .disabled(!model.canRedo)
+            Button("") { model.save() }
+                .keyboardShortcut("s", modifiers: .command)
+            Button("") { model.copy() }
+                .keyboardShortcut("c", modifiers: [.command, .shift])
         }
         .opacity(0)
         .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// The main action's look: toolbars on macOS 26+ ignore .borderedProminent and
+/// need the glass variant to show the button in the accent color.
+private struct ProminentButtonStyle: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 26, *) {
+            content.buttonStyle(.glassProminent)
+        } else {
+            content.buttonStyle(.borderedProminent)
+        }
+    }
+}
+
+/// The mark color as one pop-up menu (as in Preview's markup), showing the current
+/// color. Disabled for Blur, which has no color.
+private struct ColorMenu: View {
+    let model: EditorModel
+
+    var body: some View {
+        Menu {
+            ForEach(MarkColor.allCases) { mark in
+                Toggle(isOn: Binding(get: { model.color == mark }, set: { if $0 { model.color = mark } })) {
+                    Label { Text(mark.title) } icon: { Image(nsImage: mark.swatch(size: 12)) }
+                }
+            }
+        } label: {
+            Label { Text("Color") } icon: { Image(nsImage: model.color.swatch(size: 16)) }
+        }
+        .disabled(model.tool == .blur)
+        .help("Color: \(model.color.title)")
+        .accessibilityValue(model.color.title)
     }
 }
 
 struct EditorCanvas: View {
-    @ObservedObject var model: EditorModel
+    @Bindable var model: EditorModel
     @FocusState private var textFocused: Bool
 
     var body: some View {
@@ -107,7 +221,7 @@ struct EditorCanvas: View {
                     var visible = model.annotations
                     if let draft = model.draft { visible.append(draft) }
                     for annotation in Renderer.ordered(visible) {
-                        Renderer.draw(annotation, in: context, pixelated: pixelated, imageRect: imageRect, lineWidth: model.lineWidth)
+                        Renderer.draw(annotation, in: context, pixelated: pixelated, imageRect: imageRect)
                     }
                     if let draft = model.draft, case .blur(let rect) = draft.kind {
                         context.stroke(Path(rect), with: .color(.white.opacity(0.8)),

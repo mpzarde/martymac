@@ -10,6 +10,8 @@ final class HistoryViewModel: ObservableObject {
     }
     /// Bumped on every show so the view can put focus back in the search field.
     @Published private(set) var focusRequest = 0
+    /// Deletes that ⌘Z can undo, most recent last.
+    private var removals: [HistoryStore.Removal] = []
 
     init(store: HistoryStore) {
         self.store = store
@@ -51,9 +53,21 @@ final class HistoryViewModel: ObservableObject {
     /// Deletes the selected item and selects its neighbour.
     func deleteSelected() {
         guard let item = selected, let index = visibleItems.firstIndex(of: item) else { return }
-        store.remove(item)
+        if let removal = store.remove(item) { removals.append(removal) }
         let items = visibleItems
         selectedID = items.isEmpty ? nil : items[min(index, items.count - 1)].id
+    }
+
+    var canUndoDelete: Bool { !removals.isEmpty }
+
+    /// Puts back the most recently deleted item and selects it.
+    func undoDelete() {
+        guard let removal = removals.popLast() else { return }
+        if store.restore(removal) {
+            selectedID = removal.item.id
+        } else {
+            NSSound.beep()
+        }
     }
 
     func togglePinSelected() {
@@ -152,6 +166,8 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
         case 51 where flags == .command,         // ⌘⌫
              117 where model.query.isEmpty:      // forward delete, when there's no search text to edit
             model.deleteSelected()
+        case 6 where flags == .command && model.canUndoDelete && model.query.isEmpty: // ⌘Z
+            model.undoDelete()
         case 14 where flags == .command:         // ⌘E
             if let item = model.selected { edit(item) }
         case 35 where flags == .command:         // ⌘P
@@ -166,6 +182,7 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
 private struct HistoryView: View {
     @ObservedObject var model: HistoryViewModel
     @ObservedObject var store: HistoryStore
+    @ObservedObject private var permissions = Permissions.shared // Paste vs Copy
     let onPaste: (ClipItem) -> Void
     let onEdit: (ClipItem) -> Void
     @FocusState private var searchFocused: Bool
@@ -207,7 +224,8 @@ private struct HistoryView: View {
                 .focused($searchFocused)
             if !model.query.isEmpty {
                 Button { model.query = "" } label: {
-                    Image(systemName: "xmark.circle.fill")
+                    Label("Clear Search", systemImage: "xmark.circle.fill")
+                        .labelStyle(.iconOnly)
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
@@ -301,7 +319,7 @@ private struct HistoryView: View {
             hint("⌘P", "pin")
             hint("⌘E", "edit image")
             hint("⌘⌫", "delete")
-            hint("esc", "close")
+            hint("⎋", "close")
             Spacer()
             if model.query.isEmpty {
                 Text("\(store.items.count) items")

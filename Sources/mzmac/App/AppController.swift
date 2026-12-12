@@ -22,6 +22,7 @@ final class AppController {
 
     func start() {
         UserDefaults.standard.register(defaults: [Self.retentionKey: Self.defaultRetentionDays])
+        Permissions.shared.refresh()
         store.load()
         store.prune(days: retentionDays)
         monitor.start()
@@ -97,7 +98,11 @@ final class AppController {
             guard let result = await screenCapture.run(mode) else { return }
             ImageUtil.writeToPasteboard(pngData: result.pngData)
             monitor.ignoreCurrentChange()
-            guard let item = store.addImage(data: result.pngData, source: "Screenshot") else { return }
+            guard let item = store.addImage(data: result.pngData, source: "Screenshot") else {
+                Log.info("capture: image could not be added to the history")
+                return
+            }
+            Log.info("capture: added to history (\(result.cgImage.width)×\(result.cgImage.height))")
             thumbnail.show(image: result.cgImage) { [weak self] in
                 self?.openEditor(for: item)
             }
@@ -111,7 +116,9 @@ final class AppController {
             NSSound.beep()
             return
         }
-        EditorWindowController.open(image: loaded.image, pointSize: loaded.pointSize) { [weak self] rendered, pointSize in
+        EditorWindowController.open(image: loaded.image, pointSize: loaded.pointSize,
+                                    kind: item.source == "Screenshot" ? "Screenshot" : "Image",
+                                    date: item.date) { [weak self] rendered, pointSize in
             self?.storeEdited(rendered, pointSize: pointSize)
         }
     }

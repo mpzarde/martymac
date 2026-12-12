@@ -33,6 +33,19 @@ final class FloatingPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
+extension NSWindow {
+    /// Shows a window in front of other apps' windows. MartyMac has no Dock icon,
+    /// so it's rarely the active app, and macOS may decline `NSApp.activate()` (it's
+    /// cooperative), which would leave the window hidden behind the app the user is
+    /// in. Ordering it front regardless keeps it visible either way; a click on it
+    /// then activates MartyMac as usual.
+    func showInFront() {
+        NSApp.activate()
+        makeKeyAndOrderFront(nil)
+        orderFrontRegardless()
+    }
+}
+
 extension NSScreen {
     /// The screen under the mouse pointer.
     static var current: NSScreen? {
