@@ -72,7 +72,7 @@ Otherwise it signs ad-hoc.
 
 ## Release
 
-`scripts/release.sh` builds a universal app signed with a Developer ID, notarizes and staples it, packages it in a notarized DMG, and checks both with Gatekeeper. With `--publish` it also creates the GitHub release `v<version>` from a clean, pushed `main`, using `RELEASE_NOTES.md` for the notes. It needs a Developer ID Application certificate and a `notarytool` keychain profile, both named in `.env` (see `.env.example` and the comment at the top of the script).
+`scripts/release.sh` builds a universal app signed with a Developer ID, notarizes and staples it, packages it in a notarized DMG, and checks both with Gatekeeper. With `--publish` it also creates the GitHub release `v<version>` from a clean, pushed `main`, using `RELEASE_NOTES.md` for the notes. `--publish-only` creates that release from the DMG already in `build/`, without building or notarizing again. It needs a Developer ID Application certificate and a `notarytool` keychain profile, both named in `.env` (see `.env.example` and the comment at the top of the script).
 
 ## Uninstall
 
