@@ -239,12 +239,22 @@ private struct HistoryView: View {
         .onChange(of: model.focusRequest) { _, _ in searchFocused = true }
     }
 
+    /// "Today at 10:42 AM", "Yesterday at…", "Dec 12, 2026 at…".
+    private static let dateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        formatter.doesRelativeDateFormatting = true
+        return formatter
+    }()
+
     private func header(_ item: ClipItem) -> some View {
         HStack(spacing: 8) {
-            Image(systemName: item.kind == .image ? "photo" : "text.alignleft")
+            Image(systemName: item.isCapture ? "camera.viewfinder" : item.kind == .image ? "photo" : "text.alignleft")
+                .help(item.isCapture ? "Screenshot" : item.kind == .image ? "Image" : "Text")
             Text(item.source ?? (item.kind == .image ? "Image" : "Text"))
                 .fontWeight(.semibold)
-            Text(item.date, style: .relative) + Text(" ago")
+            Text(Self.dateFormatter.string(from: item.date))
             if let dimensions = item.dimensions { Text(dimensions) }
             if let text = item.text { Text("\(text.count) characters") }
             Spacer()

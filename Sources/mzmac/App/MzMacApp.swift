@@ -29,10 +29,11 @@ struct MenuContent: View {
     var body: some View {
         Button("Clipboard History") { AppController.shared.toggleHistory() }
             .globalShortcut(hotKeys.bindings[.history])
-        Button("Capture Region") { AppController.shared.capture(.region) }
-            .globalShortcut(hotKeys.bindings[.region])
-        Button("Capture Window") { AppController.shared.capture(.window) }
-            .globalShortcut(hotKeys.bindings[.window])
+        Button("Capture") {
+            // Let the menu close first, or the frozen screen shows it.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { AppController.shared.capture() }
+        }
+            .globalShortcut(hotKeys.bindings[.capture])
         Divider()
         Button("About MartyMac") { AppInfo.showAbout() }
         Button("Settings…") { showSettings() }

@@ -57,7 +57,7 @@ final class HistoryStore: ObservableObject {
 
     /// Adds PNG or TIFF data. Returns the (new or existing) item.
     @discardableResult
-    func addImage(data: Data, source: String?) -> ClipItem? {
+    func addImage(data: Data, source: String?, captured: Bool = false) -> ClipItem? {
         let hash = ImageUtil.sha256(data)
         if bump(hash: hash) { return items.first }
         guard let rep = NSBitmapImageRep(data: data), let cgImage = rep.cgImage,
@@ -71,7 +71,8 @@ final class HistoryStore: ObservableObject {
             return nil
         }
         let item = ClipItem(id: id, date: Date(), kind: .image, text: nil, imageFile: fileName,
-                            pixelWidth: cgImage.width, pixelHeight: cgImage.height, hash: hash, source: source)
+                            pixelWidth: cgImage.width, pixelHeight: cgImage.height, hash: hash, source: source,
+                            captured: captured ? true : nil)
         insert(item)
         return item
     }

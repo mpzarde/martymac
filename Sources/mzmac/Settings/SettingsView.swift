@@ -32,6 +32,16 @@ struct SettingsView: View {
                         HotKeyRecorder(action: action, settings: hotKeys)
                     }
                 }
+                LabeledContent {
+                    // Esc, Tab and the arrow keys already do something while capturing.
+                    HotKeyRecorder(binding: hotKeys.fullScreenKey,
+                                   onSet: { hotKeys.setFullScreenKey($0) },
+                                   requiresModifier: false,
+                                   reserved: [48, 53, 123, 124, 125, 126])
+                } label: {
+                    Text("Full screen while capturing")
+                    Text("Press it while picking to select the whole screen, again to take it")
+                }
             }
 
             Section {

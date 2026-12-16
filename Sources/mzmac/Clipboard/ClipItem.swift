@@ -16,14 +16,21 @@ struct ClipItem: Codable, Identifiable, Hashable {
     let source: String?
     /// Pinned items are never aged out or trimmed. Optional so older index files still decode.
     var pinned: Bool?
+    /// Made by MartyMac's capture (source is then the app, "Screen" or "Region").
+    /// Optional so older index files still decode.
+    var captured: Bool?
 
     var isPinned: Bool { pinned ?? false }
+
+    /// Older screenshots were saved with the source "Screenshot".
+    var isCapture: Bool { captured ?? (source == "Screenshot") }
 
     /// Case- and diacritic-insensitive match against the text and the source app name.
     func matches(_ query: String) -> Bool {
         let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
         if let text, text.range(of: query, options: options) != nil { return true }
         if let source, source.range(of: query, options: options) != nil { return true }
+        if isCapture, "Screenshot".range(of: query, options: options) != nil { return true }
         return false
     }
 

@@ -3,23 +3,21 @@ import Carbon.HIToolbox
 import SwiftUI
 
 enum HotKeyAction: String, CaseIterable, Identifiable {
-    case history, region, window
+    case history, capture
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .history: return "Clipboard history"
-        case .region: return "Capture region"
-        case .window: return "Capture window"
+        case .capture: return "Capture"
         }
     }
 
     var carbonID: UInt32 {
         switch self {
         case .history: return 1
-        case .region: return 2
-        case .window: return 3
+        case .capture: return 4
         }
     }
 }
@@ -93,12 +91,18 @@ struct HotKey: Codable, Equatable {
         return KeyboardShortcut(KeyEquivalent(character), modifiers: modifiers)
     }
 
+    /// True when the event is this key with exactly these modifiers.
+    func matches(_ event: NSEvent) -> Bool {
+        let pressed = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        return UInt32(event.keyCode) == keyCode && pressed.rawValue == modifiers
+    }
+
     static func with(_ keyCode: Int, _ flags: NSEvent.ModifierFlags, _ key: String) -> HotKey {
         HotKey(keyCode: UInt32(keyCode), modifiers: flags.rawValue, key: key)
     }
 }
 
-/// The three shortcut bindings, persisted in UserDefaults.
+/// The shortcut bindings, persisted in UserDefaults.
 @MainActor
 final class HotKeySettings: ObservableObject {
     @Published private(set) var bindings: [HotKeyAction: HotKey] = [:]
@@ -106,10 +110,15 @@ final class HotKeySettings: ObservableObject {
     @Published var conflicts: Set<HotKeyAction> = []
     var onChange: (() -> Void)?
 
+    /// Pressed while capturing, takes the whole screen. Not a global shortcut, so
+    /// it can be a plain key.
+    @Published private(set) var fullScreenKey: HotKey?
+    static let defaultFullScreenKey = HotKey.with(kVK_ANSI_F, [], "F")
+    private static let fullScreenDefaultsKey = "captureKey.fullScreen"
+
     static let defaults: [HotKeyAction: HotKey] = [
         .history: .with(kVK_ANSI_V, [.command, .shift], "V"),
-        .region: .with(kVK_ANSI_2, [.command, .shift], "2"),
-        .window: .with(kVK_ANSI_1, [.command, .shift], "1"),
+        .capture: .with(kVK_ANSI_2, [.command, .shift], "2"),
     ]
 
     private static func defaultsKey(_ action: HotKeyAction) -> String { "hotkey.\(action.rawValue)" }
@@ -125,6 +134,25 @@ final class HotKeySettings: ObservableObject {
             } else {
                 bindings[action] = Self.defaults[action]
             }
+        }
+
+        let key = Self.fullScreenDefaultsKey
+        if defaults.string(forKey: key) == Self.disabledMarker {
+            fullScreenKey = nil
+        } else if let data = defaults.data(forKey: key), let hotKey = try? JSONDecoder().decode(HotKey.self, from: data) {
+            fullScreenKey = hotKey
+        } else {
+            fullScreenKey = Self.defaultFullScreenKey
+        }
+    }
+
+    func setFullScreenKey(_ hotKey: HotKey?) {
+        fullScreenKey = hotKey
+        let defaults = UserDefaults.standard
+        if let hotKey, let data = try? JSONEncoder().encode(hotKey) {
+            defaults.set(data, forKey: Self.fullScreenDefaultsKey)
+        } else {
+            defaults.set(Self.disabledMarker, forKey: Self.fullScreenDefaultsKey)
         }
     }
 

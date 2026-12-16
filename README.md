@@ -5,7 +5,7 @@ The app is called MartyMac; the repo and Swift package are `mzmac`.
 A small native menu bar app that does three things:
 
 1. **Clipboard history.** It keeps text and images you copy. The only setting is how many days to keep them.
-2. **Screenshots** of a region or a window. They go straight to the clipboard, and into the history.
+2. **Screenshots** of a window, a region or the whole screen, all from one shortcut. They go straight to the clipboard, and into the history.
 3. **Annotate images** with arrows, text, highlight and blur. This works on any image in the history, including screenshots.
 
 There's no Dock icon, no onboarding and no cloud. It runs on macOS 15 Sequoia or later.
@@ -15,12 +15,12 @@ There's no Dock icon, no onboarding and no cloud. It runs on macOS 15 Sequoia or
 | | Default shortcut | |
 |---|---|---|
 | Clipboard history | ⇧⌘V | Centered panel: large preview on top, thumbnails along the bottom |
-| Capture region | ⇧⌘2 | Drag a rectangle. Esc cancels |
-| Capture window | ⇧⌘1 | Click a window (it's captured with its shadow) |
+| Capture | ⇧⌘2 | Freezes the screen under the pointer. Hover highlights a window: click to take the whole window (or the whole screen, if no window is under the pointer). Scroll (or Tab, ↑ ↓) to step back through the windows under the pointer: each is brought to the front, even if covered. Press F to select the whole screen, then click, press Return or press F again to take it (the key can be changed in Settings). Return also takes a highlighted window. Drag to take a region instead. Esc or a right-click cancels |
 
-All three can be changed in **Settings** (menu bar icon > Settings…).
+Both can be changed in **Settings** (menu bar icon > Settings…).
 
 **In the history panel:**
+* Each item shows where it came from and when. Screenshots have a camera icon and are named after what was captured: the window's app (e.g. Finder), Region or Screen
 * Type to search: the list narrows to items whose text (or source app) contains what you typed
 * `←` `→` (or `↑` `↓`) choose
 * `↩` or a double-click pastes into the app you were in. Without Accessibility permission it only copies
@@ -82,7 +82,7 @@ If you turned on Open at Login, also check System Settings > General > Login Ite
 ## How it works
 
 * **Clipboard:** polls `NSPasteboard` every 0.4 s, since macOS has no change notification. It skips items that password managers mark as concealed or transient, and it skips Finder file copies. Duplicates move to the top instead of being stored twice. Up to 1,000 items are kept, in `~/Library/Application Support/MartyMac/` (`index.json` plus a PNG per image).
-* **Screenshots:** runs macOS's built-in `/usr/sbin/screencapture -i` in region-only or window-only mode. You get the system's familiar selection UI, multi-display support and Retina handling for free. The PNG keeps its DPI, so it pastes at the right size.
+* **Screenshots:** ScreenCaptureKit takes a snapshot of the display under the pointer, without the pointer. A full-screen overlay shows that frozen image, highlights the window under the cursor (from `CGWindowListCopyWindowInfo`) and switches to a region on drag. Each window is also captured on its own in the background, so scrolling can draw a window above the ones covering it; clicking saves that unobscured image. A region is cropped from what was shown, raised window included, at full Retina resolution. The PNG keeps its DPI, so it pastes at the right size.
 * **Hotkeys:** uses Carbon `RegisterEventHotKey`, which works everywhere without extra permissions. If another app already owns a shortcut, Settings shows a ⚠︎ next to it.
 * **Editor:** marks are stored in image pixels and redrawn live with SwiftUI `Canvas`. Export flattens them with Core Graphics. Blur pixelates the area, and the pixelation is baked into the exported image.
 
@@ -90,7 +90,7 @@ If you turned on Open at Login, also check System Settings > General > Login Ite
 Sources/mzmac/
   App/         MzMacApp (menu bar + Settings scenes), AppController (wiring)
   Clipboard/   ClipItem, HistoryStore (disk), ClipboardMonitor (polling)
-  Capture/     ScreenCapture (screencapture), CaptureThumbnail (corner preview)
+  Capture/     ScreenCapture, CaptureOverlay (frozen-screen picker), CaptureThumbnail (corner preview)
   History/     HistoryPanel (centered panel, keyboard handling)
   Editor/      Annotation, Renderer, EditorModel, EditorView, EditorWindowController
   HotKeys/     HotKeys (model + Carbon), HotKeyRecorder (Settings control)

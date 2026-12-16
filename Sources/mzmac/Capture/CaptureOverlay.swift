@@ -1,0 +1,502 @@
+import AppKit
+import ScreenCaptureKit
+
+/// A window the overlay can pick. Frames are in the display's top-left point
+/// coordinates; `frame` may extend past the display, `visible` is clipped to it.
+struct PickableWindow {
+    let id: CGWindowID
+    /// The app it belongs to, e.g. "Finder".
+    let app: String
+    let frame: CGRect
+    let visible: CGRect
+    /// The window on its own, unobscured; loaded in the background.
+    var image: CGImage?
+}
+
+enum OverlayChoice {
+    case window(Int)
+    /// A region of what was on screen, with the window raised at the time (if any)
+    /// drawn on top, as the user saw it.
+    case region(CGRect, raised: Int?)
+}
+
+/// Snagit-style capture: freezes the screen under the pointer, highlights the
+/// window under the cursor, and switches to a region as soon as the user drags.
+/// Scrolling (or Tab / arrow keys) steps back through the windows under the
+/// pointer, raising each over the ones covering it. A key (F unless changed in
+/// Settings) selects the whole screen. Click or Return takes the selection. A click without dragging takes
+/// the highlighted window, or the whole screen when no window is under the cursor.
+@MainActor
+enum FrozenCapture {
+    enum Failure: Error { case noScreen, noDisplay, snapshot(Error) }
+
+    /// Nil when the user cancelled.
+    static func run() async throws -> CaptureResult? {
+        guard let screen = NSScreen.current,
+              let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
+        else { throw Failure.noScreen }
+        let displayID = CGDirectDisplayID(number.uint32Value)
+        // Global top-left coordinates, the same space CGWindowList and SCWindow use.
+        let displayBounds = CGDisplayBounds(displayID)
+        let backingScale = screen.backingScaleFactor
+
+        let windows = pickableWindows(on: displayBounds)
+        let content: SCShareableContent
+        let screenImage: CGImage
+        do {
+            content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+            screenImage = try await snapshot(displayID: displayID, content: content,
+                                             size: displayBounds.size, scale: backingScale)
+        } catch {
+            throw Failure.snapshot(error)
+        }
+        let scale = CGFloat(screenImage.width) / displayBounds.width
+
+        let overlay = CaptureOverlayController(screen: screen, image: screenImage, windows: windows,
+                                               fullScreenKey: AppController.shared.hotKeys.fullScreenKey)
+
+        // Each window on its own, front to back, so scrolling can raise it.
+        let scWindows = Dictionary(content.windows.map { ($0.windowID, $0) }, uniquingKeysWith: { a, _ in a })
+        let loader = Task { @MainActor in
+            for (index, window) in windows.enumerated() {
+                if Task.isCancelled { return }
+                guard let scWindow = scWindows[window.id],
+                      let image = try? await captureWindow(scWindow, scale: scale) else { continue }
+                if Task.isCancelled { return }
+                overlay.setImage(image, forWindowAt: index)
+            }
+        }
+        defer { loader.cancel() }
+
+        guard let (choice, picked) = await overlay.run() else { return nil }
+
+        switch choice {
+        case .window(let index):
+            let window = picked[index]
+            if let image = window.image {
+                return result(image, scale: scale, label: window.app)
+            }
+            return crop(screenImage, to: window.visible, scale: scale, label: window.app)
+        case .region(let rect, let raised):
+            var source = screenImage
+            if let raised, let composed = compose(screenImage, raising: picked[raised], scale: scale) {
+                source = composed
+            }
+            let label = rect.size == CGSize(width: displayBounds.width, height: displayBounds.height)
+                ? "Screen" : "Region"
+            return crop(source, to: rect, scale: scale, label: label)
+        }
+    }
+
+    private static func result(_ image: CGImage, scale: CGFloat, label: String) -> CaptureResult? {
+        let pointSize = CGSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
+        guard let png = ImageUtil.pngData(image, pointSize: pointSize) else { return nil }
+        return CaptureResult(cgImage: image, pointSize: pointSize, pngData: png, label: label)
+    }
+
+    private static func crop(_ image: CGImage, to rect: CGRect, scale: CGFloat, label: String) -> CaptureResult? {
+        let pixels = CGRect(x: rect.minX * scale, y: rect.minY * scale,
+                            width: rect.width * scale, height: rect.height * scale).integral
+        guard let cropped = image.cropping(to: pixels) else { return nil }
+        return result(cropped, scale: scale, label: label)
+    }
+
+    /// The frozen screen with one window drawn on top of everything.
+    private static func compose(_ screen: CGImage, raising window: PickableWindow, scale: CGFloat) -> CGImage? {
+        guard let windowImage = window.image,
+              let space = screen.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: screen.width, height: screen.height,
+                                      bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        let height = CGFloat(screen.height)
+        context.draw(screen, in: CGRect(x: 0, y: 0, width: CGFloat(screen.width), height: height))
+        // CGContext is bottom-left; window frames are top-left.
+        let frame = window.frame
+        context.draw(windowImage, in: CGRect(x: frame.minX * scale, y: height - frame.maxY * scale,
+                                             width: frame.width * scale, height: frame.height * scale))
+        return context.makeImage()
+    }
+
+    /// Ordinary app windows visible on this display, front to back.
+    private static func pickableWindows(on displayBounds: CGRect) -> [PickableWindow] {
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+                                                    kCGNullWindowID) as? [[String: Any]] else { return [] }
+        return list.compactMap { info in
+            guard (info[kCGWindowLayer as String] as? Int) == 0,
+                  (info[kCGWindowOwnerPID as String] as? pid_t) != ownPID,
+                  (info[kCGWindowAlpha as String] as? Double ?? 1) > 0,
+                  let id = info[kCGWindowNumber as String] as? CGWindowID,
+                  let dict = info[kCGWindowBounds as String] as? NSDictionary,
+                  let bounds = CGRect(dictionaryRepresentation: dict),
+                  bounds.width >= 20, bounds.height >= 20 else { return nil }
+            let visible = bounds.intersection(displayBounds)
+            guard !visible.isNull, !visible.isEmpty else { return nil }
+            let offset = { (rect: CGRect) in rect.offsetBy(dx: -displayBounds.minX, dy: -displayBounds.minY) }
+            let app = info[kCGWindowOwnerName as String] as? String ?? "Window"
+            return PickableWindow(id: id, app: app, frame: offset(bounds), visible: offset(visible))
+        }
+    }
+
+    /// The whole display as it is right now, without the pointer and without
+    /// MartyMac's own windows (such as a capture thumbnail still on screen).
+    private static func snapshot(displayID: CGDirectDisplayID, content: SCShareableContent,
+                                 size: CGSize, scale: CGFloat) async throws -> CGImage {
+        guard let display = content.displays.first(where: { $0.displayID == displayID }) else {
+            throw Failure.noDisplay
+        }
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        let ownApps = content.applications.filter { $0.processID == ownPID }
+        let filter = SCContentFilter(display: display, excludingApplications: ownApps, exceptingWindows: [])
+        let config = SCStreamConfiguration()
+        config.width = Int(size.width * scale)
+        config.height = Int(size.height * scale)
+        config.showsCursor = false
+        config.captureResolution = .best
+        return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+    }
+
+    /// One window by itself, as if nothing covered it, at the screen's scale.
+    private static func captureWindow(_ window: SCWindow, scale: CGFloat) async throws -> CGImage {
+        let filter = SCContentFilter(desktopIndependentWindow: window)
+        let config = SCStreamConfiguration()
+        config.width = Int(window.frame.width * scale)
+        config.height = Int(window.frame.height * scale)
+        config.showsCursor = false
+        config.captureResolution = .best
+        config.ignoreShadowsSingleWindow = true
+        return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+    }
+}
+
+/// Shows the frozen screen and reports what the user picked, or nil on Esc.
+@MainActor
+final class CaptureOverlayController {
+    private let panel: FloatingPanel
+    private let view: CaptureOverlayView
+    private var continuation: CheckedContinuation<(OverlayChoice, [PickableWindow])?, Never>?
+
+    init(screen: NSScreen, image: CGImage, windows: [PickableWindow], fullScreenKey: HotKey?) {
+        panel = FloatingPanel.make(size: screen.frame.size)
+        view = CaptureOverlayView(frame: NSRect(origin: .zero, size: screen.frame.size),
+                                  image: image, windows: windows,
+                                  pixelScale: CGFloat(image.width) / screen.frame.width,
+                                  fullScreenKey: fullScreenKey)
+        panel.level = .screenSaver
+        panel.hasShadow = false
+        panel.isOpaque = true
+        panel.acceptsMouseMovedEvents = true
+        panel.animationBehavior = .none
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+        panel.contentView = view
+        panel.setFrame(screen.frame, display: false)
+        view.onFinish = { [weak self] choice in self?.finish(choice) }
+    }
+
+    func setImage(_ image: CGImage, forWindowAt index: Int) {
+        view.setImage(image, forWindowAt: index)
+    }
+
+    func run() async -> (OverlayChoice, [PickableWindow])? {
+        await withCheckedContinuation { continuation in
+            self.continuation = continuation
+            panel.makeKeyAndOrderFront(nil)
+            panel.orderFrontRegardless()
+            panel.makeFirstResponder(view)
+            view.updateHover()
+            NSCursor.crosshair.set()
+        }
+    }
+
+    private func finish(_ choice: OverlayChoice?) {
+        panel.orderOut(nil)
+        NSCursor.arrow.set()
+        continuation?.resume(returning: choice.map { ($0, view.windows) })
+        continuation = nil
+    }
+}
+
+final class CaptureOverlayView: NSView {
+    var onFinish: ((OverlayChoice?) -> Void)?
+    private(set) var windows: [PickableWindow]
+
+    /// One stop when scrolling through what's under the pointer: a window (raised
+    /// over the windows covering it, or as it is) or, with no window, the whole screen.
+    private struct Step: Equatable {
+        var window: Int?
+        var raised: Bool
+    }
+
+    private let image: NSImage
+    private let pixelScale: CGFloat
+    /// Selects the whole screen (as shown, with any raised window); pressed
+    /// again, takes it.
+    private let fullScreenKey: HotKey?
+    private var fullScreen = false
+    /// What scrolling steps through at the current spot, front first; never empty.
+    private var steps: [Step] = [Step(window: nil, raised: false)]
+    private var depth = 0
+    private var scrollAccumulator: CGFloat = 0
+    private var dragStart: CGPoint?
+    private var dragRect: CGRect?
+
+    /// How far the pointer must move after mouse-down before it counts as a drag.
+    private static let dragThreshold: CGFloat = 4
+    /// Trackpad scrolling (in points) per step, so one swipe moves about one window.
+    private static let scrollStep: CGFloat = 24
+
+    init(frame: NSRect, image: CGImage, windows: [PickableWindow], pixelScale: CGFloat, fullScreenKey: HotKey?) {
+        self.image = NSImage(cgImage: image, size: frame.size)
+        self.windows = windows
+        self.pixelScale = pixelScale
+        self.fullScreenKey = fullScreenKey
+        super.init(frame: frame)
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    func setImage(_ image: CGImage, forWindowAt index: Int) {
+        windows[index].image = image
+        if current.window == index && current.raised { needsDisplay = true }
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: bounds,
+                                       options: [.mouseMoved, .cursorUpdate, .activeAlways, .inVisibleRect],
+                                       owner: self))
+    }
+
+    override func cursorUpdate(with event: NSEvent) { NSCursor.crosshair.set() }
+
+    private var current: Step { steps[depth] }
+
+    /// The window drawn on top of the frozen screen, once its own image is in.
+    private var raised: Int? {
+        guard current.raised, let index = current.window, windows[index].image != nil else { return nil }
+        return index
+    }
+
+    /// The selection right now: the dragged region, else the chosen window, else
+    /// the whole screen.
+    private var selection: CGRect {
+        if let dragRect { return dragRect }
+        if fullScreen { return bounds }
+        if let index = current.window { return windows[index].visible }
+        return bounds
+    }
+
+    // MARK: Picking
+
+    func updateHover() {
+        guard let window else { return }
+        setHover(at: convert(window.mouseLocationOutsideOfEventStream, from: nil))
+    }
+
+    /// Rebuilds the steps for the windows under `point`, unless the user has
+    /// scrolled to something and the pointer is still on it.
+    private func setHover(at point: CGPoint) {
+        // The whole screen stays selected until the user scrolls or presses a key.
+        if fullScreen { return }
+        if depth > 0 {
+            if let index = current.window, windows[index].visible.contains(point) { return }
+        }
+        let newSteps = Self.steps(at: point, in: windows)
+        if newSteps != steps || depth != 0 {
+            steps = newSteps
+            depth = 0
+            needsDisplay = true
+        }
+    }
+
+    /// Front window as it is; then, if something covers it, the same window
+    /// raised; then each window behind it, raised. With no window under the
+    /// pointer, the whole screen.
+    private static func steps(at point: CGPoint, in windows: [PickableWindow]) -> [Step] {
+        let under = windows.indices.filter { windows[$0].visible.contains(point) }
+        guard let front = under.first else { return [Step(window: nil, raised: false)] }
+        var steps = [Step(window: front, raised: false)]
+        let covered = windows[..<front].contains { $0.visible.intersects(windows[front].visible) }
+        if covered { steps.append(Step(window: front, raised: true)) }
+        steps += under.dropFirst().map { Step(window: $0, raised: true) }
+        return steps
+    }
+
+    /// Positive goes further back.
+    private func step(by delta: Int) {
+        // Out of full screen, back to the window that was chosen.
+        if fullScreen {
+            fullScreen = false
+            needsDisplay = true
+            return
+        }
+        let newDepth = min(max(depth + delta, 0), steps.count - 1)
+        guard newDepth != depth else { return }
+        depth = newDepth
+        needsDisplay = true
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        guard dragStart == nil else { return }
+        // Scrolling "down" (as the user has scrolling set up) goes further back.
+        if event.hasPreciseScrollingDeltas {
+            // Trackpad or Magic Mouse: add up the movement, skip the coasting after a swipe.
+            if !event.momentumPhase.isEmpty { return }
+            if event.phase == .began { scrollAccumulator = 0 }
+            scrollAccumulator += event.scrollingDeltaY
+            while abs(scrollAccumulator) >= Self.scrollStep {
+                let direction: CGFloat = scrollAccumulator > 0 ? 1 : -1
+                step(by: direction < 0 ? 1 : -1)
+                scrollAccumulator -= direction * Self.scrollStep
+            }
+        } else if event.scrollingDeltaY != 0 {
+            // A wheel: one notch, one step.
+            step(by: event.scrollingDeltaY < 0 ? 1 : -1)
+        }
+    }
+
+    // MARK: Mouse and keys
+
+    override func mouseMoved(with event: NSEvent) {
+        NSCursor.crosshair.set()
+        guard dragStart == nil else { return }
+        setHover(at: convert(event.locationInWindow, from: nil))
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        dragStart = convert(event.locationInWindow, from: nil)
+        dragRect = nil
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let start = dragStart else { return }
+        let point = clamp(convert(event.locationInWindow, from: nil))
+        if dragRect == nil,
+           abs(point.x - start.x) < Self.dragThreshold, abs(point.y - start.y) < Self.dragThreshold {
+            return
+        }
+        dragRect = CGRect(x: min(start.x, point.x), y: min(start.y, point.y),
+                          width: abs(point.x - start.x), height: abs(point.y - start.y))
+        needsDisplay = true
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        defer { dragStart = nil }
+        if let region = dragRect {
+            dragRect = nil
+            // A drag that collapsed back to a sliver: back to picking.
+            guard region.width >= 2, region.height >= 2 else {
+                needsDisplay = true
+                return
+            }
+            onFinish?(.region(region, raised: raised))
+        } else {
+            takeSelection()
+        }
+    }
+
+    /// Captures what's selected: the whole screen, the chosen window, or (with
+    /// no window under the pointer) the whole screen.
+    private func takeSelection() {
+        if fullScreen {
+            onFinish?(.region(bounds, raised: raised))
+        } else if let index = current.window {
+            onFinish?(.window(index))
+        } else {
+            onFinish?(.region(bounds, raised: nil))
+        }
+    }
+
+    override func keyDown(with event: NSEvent) {
+        guard dragStart == nil else { return }
+        if let fullScreenKey, fullScreenKey.matches(event) {
+            if fullScreen {
+                takeSelection()
+            } else {
+                fullScreen = true
+                needsDisplay = true
+            }
+            return
+        }
+        switch event.keyCode {
+        case 53: onFinish?(nil)                                                  // Esc
+        case 36, 76: takeSelection()                                             // Return, Enter
+        case 48: step(by: event.modifierFlags.contains(.shift) ? -1 : 1)         // Tab, ⇧Tab
+        case 125: step(by: 1)                                                    // ↓
+        case 126: step(by: -1)                                                   // ↑
+        default: super.keyDown(with: event)
+        }
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        onFinish?(nil)
+    }
+
+    private func clamp(_ point: CGPoint) -> CGPoint {
+        CGPoint(x: min(max(point.x, bounds.minX), bounds.maxX),
+                y: min(max(point.y, bounds.minY), bounds.maxY))
+    }
+
+    // MARK: Drawing
+
+    override func draw(_ dirtyRect: NSRect) {
+        image.draw(in: bounds, from: .zero, operation: .copy, fraction: 1, respectFlipped: true, hints: nil)
+
+        if let raised, let windowImage = windows[raised].image {
+            NSImage(cgImage: windowImage, size: windows[raised].frame.size)
+                .draw(in: windows[raised].frame, from: .zero, operation: .sourceOver, fraction: 1,
+                      respectFlipped: true, hints: nil)
+        }
+
+        let selection = self.selection
+        let dim = NSBezierPath(rect: bounds)
+        dim.append(NSBezierPath(rect: selection))
+        dim.windingRule = .evenOdd
+        NSColor.black.withAlphaComponent(0.35).setFill()
+        dim.fill()
+
+        let border = NSBezierPath(rect: selection.insetBy(dx: 1, dy: 1))
+        border.lineWidth = 2
+        NSColor.controlAccentColor.setStroke()
+        border.stroke()
+
+        drawSizeLabel(for: selection)
+    }
+
+    private func drawSizeLabel(for selection: CGRect) {
+        // A picked window is saved whole, even the part off the screen.
+        var size = selection.size
+        let picking = dragRect == nil && !fullScreen
+        if picking, let index = current.window, windows[index].image != nil { size = windows[index].frame.size }
+        var text = "\(Int((size.width * pixelScale).rounded())) × \(Int((size.height * pixelScale).rounded()))"
+        if picking, let index = current.window { text = "\(windows[index].app)   " + text }
+        if fullScreen && dragRect == nil { text += "   Full screen: click or ↩ to take it" }
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium),
+            .foregroundColor: NSColor.white,
+        ]
+        let string = NSAttributedString(string: text, attributes: attributes)
+        let textSize = string.size()
+        let padding = CGSize(width: 8, height: 4)
+        let boxSize = CGSize(width: textSize.width + padding.width * 2, height: textSize.height + padding.height * 2)
+
+        // Centered above the selection, or just inside its top edge when there's
+        // no room above; never under the camera notch.
+        let top = bounds.minY + (window?.screen?.safeAreaInsets.top ?? 0) + 6
+        var origin = CGPoint(x: selection.midX - boxSize.width / 2, y: selection.minY - boxSize.height - 6)
+        if origin.y < top { origin.y = max(selection.minY + 6, top) }
+        origin.x = min(max(origin.x, bounds.minX + 6), bounds.maxX - boxSize.width - 6)
+        origin.y = min(origin.y, bounds.maxY - boxSize.height - 6)
+
+        let box = CGRect(origin: origin, size: boxSize)
+        NSColor.black.withAlphaComponent(0.75).setFill()
+        NSBezierPath(roundedRect: box, xRadius: 5, yRadius: 5).fill()
+        string.draw(at: CGPoint(x: box.minX + padding.width, y: box.minY + padding.height))
+    }
+}

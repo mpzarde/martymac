@@ -61,8 +61,7 @@ final class AppController {
     func perform(_ action: HotKeyAction) {
         switch action {
         case .history: toggleHistory()
-        case .region: capture(.region)
-        case .window: capture(.window)
+        case .capture: capture()
         }
     }
 
@@ -93,12 +92,12 @@ final class AppController {
 
     // MARK: Capture
 
-    func capture(_ mode: CaptureMode) {
+    func capture() {
         Task { @MainActor in
-            guard let result = await screenCapture.run(mode) else { return }
+            guard let result = await screenCapture.run() else { return }
             ImageUtil.writeToPasteboard(pngData: result.pngData)
             monitor.ignoreCurrentChange()
-            guard let item = store.addImage(data: result.pngData, source: "Screenshot") else {
+            guard let item = store.addImage(data: result.pngData, source: result.label, captured: true) else {
                 Log.info("capture: image could not be added to the history")
                 return
             }
@@ -117,7 +116,7 @@ final class AppController {
             return
         }
         EditorWindowController.open(image: loaded.image, pointSize: loaded.pointSize,
-                                    kind: item.source == "Screenshot" ? "Screenshot" : "Image",
+                                    kind: item.isCapture ? "Screenshot" : "Image",
                                     date: item.date) { [weak self] rendered, pointSize in
             self?.storeEdited(rendered, pointSize: pointSize)
         }
