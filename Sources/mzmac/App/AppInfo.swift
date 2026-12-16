@@ -5,7 +5,7 @@ import AppKit
 /// as the copyright line, from NSHumanReadableCopyright in packaging/Info.plist.
 enum AppInfo {
     static let name = "MartyMac"
-    static let version = "1.0"
+    static let version = "1.1"
 
     @MainActor
     static func showAbout() {
