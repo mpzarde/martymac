@@ -70,6 +70,10 @@ With an ad-hoc signature, macOS can treat every rebuild as a new app and ask aga
 
 Otherwise it signs ad-hoc.
 
+## Release
+
+`scripts/release.sh` builds a universal app signed with a Developer ID, notarizes and staples it, packages it in a notarized DMG, and checks both with Gatekeeper. With `--publish` it also creates the GitHub release `v<version>` from a clean, pushed `main`, using `RELEASE_NOTES.md` for the notes. It needs a Developer ID Application certificate and a `notarytool` keychain profile, both named in `.env` (see `.env.example` and the comment at the top of the script).
+
 ## Uninstall
 
 ```bash

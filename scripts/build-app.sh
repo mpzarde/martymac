@@ -5,6 +5,10 @@
 #   ./scripts/build-app.sh            # -> build/MartyMac.app
 #   ./scripts/build-app.sh --install  # -> /Applications/MartyMac.app, then open
 #
+# For distribution (scripts/release.sh sets these): UNIVERSAL=1 builds for Apple
+# silicon and Intel; HARDENED=1 signs with the hardened runtime and a secure
+# timestamp, which notarization requires.
+#
 # Signing: a real certificate (e.g. "Apple Development: Name (TEAMID)") keeps
 # Screen Recording / Accessibility grants across rebuilds. The identity comes from,
 # in order: $CODESIGN_IDENTITY, CODESIGN_IDENTITY in .env (gitignored), or a prompt
@@ -71,9 +75,15 @@ if [ "$SIGN_ID" = "-" ]; then
 else
   echo "==> Signing with: $SIGN_ID"
 fi
-echo "==> Building (release)"
-swift build -c release
-BIN="$(swift build -c release --show-bin-path)/mzmac"
+ARCH_ARGS=()
+if [ "${UNIVERSAL:-}" = "1" ]; then
+  ARCH_ARGS=(--arch arm64 --arch x86_64)
+  echo "==> Building (release, universal)"
+else
+  echo "==> Building (release)"
+fi
+swift build -c release ${ARCH_ARGS[@]+"${ARCH_ARGS[@]}"}
+BIN="$(swift build -c release ${ARCH_ARGS[@]+"${ARCH_ARGS[@]}"} --show-bin-path)/mzmac"
 
 echo "==> Assembling $APP"
 rm -rf "$APP" "$ROOT/build/mzmac.app"
@@ -85,7 +95,11 @@ VERSION="$(sed -n 's/.*static let version = "\(.*\)".*/\1/p' "$ROOT/Sources/mzma
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$APP/Contents/Info.plist"
 cp "$ROOT/packaging/AppIcon.icns" "$ROOT/packaging/MenuBarIcon.png" "$ROOT/packaging/MenuBarIcon@2x.png" \
   "$APP/Contents/Resources/"
-codesign --force --sign "$SIGN_ID" "$APP"
+SIGN_ARGS=(--force --sign "$SIGN_ID")
+if [ "${HARDENED:-}" = "1" ]; then
+  SIGN_ARGS+=(--options runtime --timestamp)
+fi
+codesign "${SIGN_ARGS[@]}" "$APP"
 
 if [ "${1:-}" = "--install" ]; then
   echo "==> Installing to $INSTALL_DIR"
