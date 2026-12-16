@@ -176,6 +176,8 @@ final class CaptureOverlayController {
     private let panel: FloatingPanel
     private let view: CaptureOverlayView
     private var continuation: CheckedContinuation<(OverlayChoice, [PickableWindow])?, Never>?
+    /// The app that was active before the overlay, to hand focus back to.
+    private var previousApp: NSRunningApplication?
 
     init(screen: NSScreen, image: CGImage, windows: [PickableWindow], fullScreenKey: HotKey?) {
         panel = FloatingPanel.make(size: screen.frame.size)
@@ -201,17 +203,31 @@ final class CaptureOverlayController {
     func run() async -> (OverlayChoice, [PickableWindow])? {
         await withCheckedContinuation { continuation in
             self.continuation = continuation
+            // macOS only lets the active app change the pointer, so MartyMac
+            // becomes active while the overlay is up.
+            let front = NSWorkspace.shared.frontmostApplication
+            previousApp = front?.processIdentifier == ProcessInfo.processInfo.processIdentifier ? nil : front
+            NSApp.activate()
             panel.makeKeyAndOrderFront(nil)
             panel.orderFrontRegardless()
             panel.makeFirstResponder(view)
             view.updateHover()
             NSCursor.crosshair.set()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+                guard let self, self.continuation != nil else { return }
+                if !NSApp.isActive { Log.info("capture: MartyMac did not become active; pointer may stay an arrow") }
+                self.panel.invalidateCursorRects(for: self.view)
+                NSCursor.crosshair.set()
+            }
         }
     }
 
     private func finish(_ choice: OverlayChoice?) {
         panel.orderOut(nil)
         NSCursor.arrow.set()
+        // Back to the app the user was in, so focus and paste go where they expect.
+        previousApp?.activate()
+        previousApp = nil
         continuation?.resume(returning: choice.map { ($0, view.windows) })
         continuation = nil
     }
@@ -274,6 +290,10 @@ final class CaptureOverlayView: NSView {
     }
 
     override func cursorUpdate(with event: NSEvent) { NSCursor.crosshair.set() }
+
+    override func resetCursorRects() {
+        addCursorRect(bounds, cursor: .crosshair)
+    }
 
     private var current: Step { steps[depth] }
 
