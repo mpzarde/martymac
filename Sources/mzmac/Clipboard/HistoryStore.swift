@@ -16,14 +16,19 @@ final class HistoryStore: ObservableObject {
     private let deletedDirectory: URL
     private var saveWork: DispatchWorkItem?
 
-    init() {
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        directory = support.appendingPathComponent("MartyMac", isDirectory: true)
-        // One-time move from the folder used before the app was renamed.
-        let legacy = support.appendingPathComponent("mzmac", isDirectory: true)
-        if !FileManager.default.fileExists(atPath: directory.path),
-           FileManager.default.fileExists(atPath: legacy.path) {
-            try? FileManager.default.moveItem(at: legacy, to: directory)
+    /// `directory` is for tests; the app uses Application Support/MartyMac.
+    init(directory custom: URL? = nil) {
+        if let custom {
+            directory = custom
+        } else {
+            let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            directory = support.appendingPathComponent("MartyMac", isDirectory: true)
+            // One-time move from the folder used before the app was renamed.
+            let legacy = support.appendingPathComponent("mzmac", isDirectory: true)
+            if !FileManager.default.fileExists(atPath: directory.path),
+               FileManager.default.fileExists(atPath: legacy.path) {
+                try? FileManager.default.moveItem(at: legacy, to: directory)
+            }
         }
         imagesDirectory = directory.appendingPathComponent("images", isDirectory: true)
         indexURL = directory.appendingPathComponent("index.json")
@@ -202,6 +207,12 @@ final class HistoryStore: ObservableObject {
         }
         saveWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
+    }
+
+    /// Writes the index now instead of after the usual short delay.
+    func saveNow() {
+        saveWork?.cancel()
+        save()
     }
 
     private func save() {

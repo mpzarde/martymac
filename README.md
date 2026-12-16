@@ -96,6 +96,7 @@ Sources/mzmac/
   HotKeys/     HotKeys (model + Carbon), HotKeyRecorder (Settings control)
   Settings/    SettingsView
   Support/     ImageUtil, Paster (⌘V via CGEvent), Panels
+Tests/mzmacTests/   unit tests (swift test)
 ```
 
 ## Icon
@@ -109,3 +110,9 @@ swift build && .build/debug/mzmac
 ```
 
 Running the bare binary works for quick tests, but macOS permissions then attach to Terminal. Use `build-app.sh` for real use.
+
+```bash
+swift test
+```
+
+The tests (`Tests/mzmacTests`, Swift Testing) cover the logic that doesn't need a screen: which windows can be picked and the scroll order through them, point-to-pixel cropping and drawing a raised window, how captures are named, shortcut matching and saved settings, and the history store (duplicates, pruning, pinning, undoing a delete, older history files). The capture overlay itself, ScreenCaptureKit and permissions need a real screen, so check those by hand.

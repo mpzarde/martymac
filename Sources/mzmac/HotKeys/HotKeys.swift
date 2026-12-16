@@ -124,8 +124,10 @@ final class HotKeySettings: ObservableObject {
     private static func defaultsKey(_ action: HotKeyAction) -> String { "hotkey.\(action.rawValue)" }
     private static let disabledMarker = "none"
 
-    init() {
-        let defaults = UserDefaults.standard
+    private let store: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        store = defaults
         for action in HotKeyAction.allCases {
             let key = Self.defaultsKey(action)
             if defaults.string(forKey: key) == Self.disabledMarker { continue }
@@ -148,7 +150,7 @@ final class HotKeySettings: ObservableObject {
 
     func setFullScreenKey(_ hotKey: HotKey?) {
         fullScreenKey = hotKey
-        let defaults = UserDefaults.standard
+        let defaults = store
         if let hotKey, let data = try? JSONEncoder().encode(hotKey) {
             defaults.set(data, forKey: Self.fullScreenDefaultsKey)
         } else {
@@ -170,7 +172,7 @@ final class HotKeySettings: ObservableObject {
     }
 
     private func persist(_ action: HotKeyAction) {
-        let defaults = UserDefaults.standard
+        let defaults = store
         let key = Self.defaultsKey(action)
         if let hotKey = bindings[action], let data = try? JSONEncoder().encode(hotKey) {
             defaults.set(data, forKey: key)

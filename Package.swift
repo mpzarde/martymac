@@ -8,7 +8,12 @@ let package = Package(
         .executableTarget(
             name: "mzmac",
             path: "Sources/mzmac"
-        )
+        ),
+        .testTarget(
+            name: "mzmacTests",
+            dependencies: ["mzmac"],
+            path: "Tests/mzmacTests"
+        ),
     ],
     swiftLanguageModes: [.v5]
 )

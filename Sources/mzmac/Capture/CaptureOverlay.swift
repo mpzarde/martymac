@@ -13,6 +13,59 @@ struct PickableWindow {
     var image: CGImage?
 }
 
+/// One stop when scrolling through what's under the pointer: a window (raised
+/// over the windows covering it, or as it is) or, with no window, the whole screen.
+struct CaptureStep: Equatable {
+    var window: Int?
+    var raised: Bool
+}
+
+/// The capture's pure logic, kept apart from the overlay so it can be tested.
+enum CaptureGeometry {
+    /// Front window as it is; then, if something covers it, the same window
+    /// raised; then each window behind it, raised. With no window under the
+    /// pointer, the whole screen.
+    static func steps(at point: CGPoint, in windows: [PickableWindow]) -> [CaptureStep] {
+        let under = windows.indices.filter { windows[$0].visible.contains(point) }
+        guard let front = under.first else { return [CaptureStep(window: nil, raised: false)] }
+        var steps = [CaptureStep(window: front, raised: false)]
+        let covered = windows[..<front].contains { $0.visible.intersects(windows[front].visible) }
+        if covered { steps.append(CaptureStep(window: front, raised: true)) }
+        steps += under.dropFirst().map { CaptureStep(window: $0, raised: true) }
+        return steps
+    }
+
+    /// A rectangle in points as whole pixels of an image at `scale`.
+    static func pixelRect(_ rect: CGRect, scale: CGFloat) -> CGRect {
+        CGRect(x: rect.minX * scale, y: rect.minY * scale,
+               width: rect.width * scale, height: rect.height * scale).integral
+    }
+
+    /// History name for a region: "Screen" when it covers the whole display.
+    static func regionLabel(_ rect: CGRect, displaySize: CGSize) -> String {
+        rect.size == displaySize ? "Screen" : "Region"
+    }
+
+    /// Ordinary app windows from a CGWindowList listing (front to back) that
+    /// show on this display, in the display's top-left point coordinates.
+    static func pickableWindows(from list: [[String: Any]], displayBounds: CGRect, ownPID: pid_t) -> [PickableWindow] {
+        list.compactMap { info in
+            guard (info[kCGWindowLayer as String] as? Int) == 0,
+                  (info[kCGWindowOwnerPID as String] as? pid_t) != ownPID,
+                  (info[kCGWindowAlpha as String] as? Double ?? 1) > 0,
+                  let id = info[kCGWindowNumber as String] as? CGWindowID,
+                  let dict = info[kCGWindowBounds as String] as? NSDictionary,
+                  let bounds = CGRect(dictionaryRepresentation: dict),
+                  bounds.width >= 20, bounds.height >= 20 else { return nil }
+            let visible = bounds.intersection(displayBounds)
+            guard !visible.isNull, !visible.isEmpty else { return nil }
+            let offset = { (rect: CGRect) in rect.offsetBy(dx: -displayBounds.minX, dy: -displayBounds.minY) }
+            let app = info[kCGWindowOwnerName as String] as? String ?? "Window"
+            return PickableWindow(id: id, app: app, frame: offset(bounds), visible: offset(visible))
+        }
+    }
+}
+
 enum OverlayChoice {
     case window(Int)
     /// A region of what was on screen, with the window raised at the time (if any)
@@ -82,27 +135,24 @@ enum FrozenCapture {
             if let raised, let composed = compose(screenImage, raising: picked[raised], scale: scale) {
                 source = composed
             }
-            let label = rect.size == CGSize(width: displayBounds.width, height: displayBounds.height)
-                ? "Screen" : "Region"
+            let label = CaptureGeometry.regionLabel(rect, displaySize: displayBounds.size)
             return crop(source, to: rect, scale: scale, label: label)
         }
     }
 
-    private static func result(_ image: CGImage, scale: CGFloat, label: String) -> CaptureResult? {
+    static func result(_ image: CGImage, scale: CGFloat, label: String) -> CaptureResult? {
         let pointSize = CGSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
         guard let png = ImageUtil.pngData(image, pointSize: pointSize) else { return nil }
         return CaptureResult(cgImage: image, pointSize: pointSize, pngData: png, label: label)
     }
 
-    private static func crop(_ image: CGImage, to rect: CGRect, scale: CGFloat, label: String) -> CaptureResult? {
-        let pixels = CGRect(x: rect.minX * scale, y: rect.minY * scale,
-                            width: rect.width * scale, height: rect.height * scale).integral
-        guard let cropped = image.cropping(to: pixels) else { return nil }
+    static func crop(_ image: CGImage, to rect: CGRect, scale: CGFloat, label: String) -> CaptureResult? {
+        guard let cropped = image.cropping(to: CaptureGeometry.pixelRect(rect, scale: scale)) else { return nil }
         return result(cropped, scale: scale, label: label)
     }
 
     /// The frozen screen with one window drawn on top of everything.
-    private static func compose(_ screen: CGImage, raising window: PickableWindow, scale: CGFloat) -> CGImage? {
+    static func compose(_ screen: CGImage, raising window: PickableWindow, scale: CGFloat) -> CGImage? {
         guard let windowImage = window.image,
               let space = screen.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB),
               let context = CGContext(data: nil, width: screen.width, height: screen.height,
@@ -120,23 +170,10 @@ enum FrozenCapture {
 
     /// Ordinary app windows visible on this display, front to back.
     private static func pickableWindows(on displayBounds: CGRect) -> [PickableWindow] {
-        let ownPID = ProcessInfo.processInfo.processIdentifier
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
                                                     kCGNullWindowID) as? [[String: Any]] else { return [] }
-        return list.compactMap { info in
-            guard (info[kCGWindowLayer as String] as? Int) == 0,
-                  (info[kCGWindowOwnerPID as String] as? pid_t) != ownPID,
-                  (info[kCGWindowAlpha as String] as? Double ?? 1) > 0,
-                  let id = info[kCGWindowNumber as String] as? CGWindowID,
-                  let dict = info[kCGWindowBounds as String] as? NSDictionary,
-                  let bounds = CGRect(dictionaryRepresentation: dict),
-                  bounds.width >= 20, bounds.height >= 20 else { return nil }
-            let visible = bounds.intersection(displayBounds)
-            guard !visible.isNull, !visible.isEmpty else { return nil }
-            let offset = { (rect: CGRect) in rect.offsetBy(dx: -displayBounds.minX, dy: -displayBounds.minY) }
-            let app = info[kCGWindowOwnerName as String] as? String ?? "Window"
-            return PickableWindow(id: id, app: app, frame: offset(bounds), visible: offset(visible))
-        }
+        return CaptureGeometry.pickableWindows(from: list, displayBounds: displayBounds,
+                                               ownPID: ProcessInfo.processInfo.processIdentifier)
     }
 
     /// The whole display as it is right now, without the pointer and without
@@ -237,13 +274,6 @@ final class CaptureOverlayView: NSView {
     var onFinish: ((OverlayChoice?) -> Void)?
     private(set) var windows: [PickableWindow]
 
-    /// One stop when scrolling through what's under the pointer: a window (raised
-    /// over the windows covering it, or as it is) or, with no window, the whole screen.
-    private struct Step: Equatable {
-        var window: Int?
-        var raised: Bool
-    }
-
     private let image: NSImage
     private let pixelScale: CGFloat
     /// Selects the whole screen (as shown, with any raised window); pressed
@@ -251,7 +281,7 @@ final class CaptureOverlayView: NSView {
     private let fullScreenKey: HotKey?
     private var fullScreen = false
     /// What scrolling steps through at the current spot, front first; never empty.
-    private var steps: [Step] = [Step(window: nil, raised: false)]
+    private var steps: [CaptureStep] = [CaptureStep(window: nil, raised: false)]
     private var depth = 0
     private var scrollAccumulator: CGFloat = 0
     private var dragStart: CGPoint?
@@ -295,7 +325,7 @@ final class CaptureOverlayView: NSView {
         addCursorRect(bounds, cursor: .crosshair)
     }
 
-    private var current: Step { steps[depth] }
+    private var current: CaptureStep { steps[depth] }
 
     /// The window drawn on top of the frozen screen, once its own image is in.
     private var raised: Int? {
@@ -327,25 +357,12 @@ final class CaptureOverlayView: NSView {
         if depth > 0 {
             if let index = current.window, windows[index].visible.contains(point) { return }
         }
-        let newSteps = Self.steps(at: point, in: windows)
+        let newSteps = CaptureGeometry.steps(at: point, in: windows)
         if newSteps != steps || depth != 0 {
             steps = newSteps
             depth = 0
             needsDisplay = true
         }
-    }
-
-    /// Front window as it is; then, if something covers it, the same window
-    /// raised; then each window behind it, raised. With no window under the
-    /// pointer, the whole screen.
-    private static func steps(at point: CGPoint, in windows: [PickableWindow]) -> [Step] {
-        let under = windows.indices.filter { windows[$0].visible.contains(point) }
-        guard let front = under.first else { return [Step(window: nil, raised: false)] }
-        var steps = [Step(window: front, raised: false)]
-        let covered = windows[..<front].contains { $0.visible.intersects(windows[front].visible) }
-        if covered { steps.append(Step(window: front, raised: true)) }
-        steps += under.dropFirst().map { Step(window: $0, raised: true) }
-        return steps
     }
 
     /// Positive goes further back.
