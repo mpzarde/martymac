@@ -2,9 +2,9 @@
 
 A small native menu bar app for macOS that keeps a clipboard history, takes screenshots and annotates images. There's no Dock icon, no onboarding and no cloud.
 
-**[Download MartyMac 1.1](https://github.com/mpzarde/mzmac/releases/tag/v1.1)** · macOS 15 Sequoia or later · Apple silicon and Intel · signed with a Developer ID and notarized by Apple
+**[Download MartyMac 1.1](https://github.com/mpzarde/martymac/releases/tag/v1.1)** · macOS 15 Sequoia or later · Apple silicon and Intel · signed with a Developer ID and notarized by Apple
 
-The app is called MartyMac; the repo and Swift package are `mzmac`.
+The repo is `martymac`; the Swift package and its executable are still called `mzmac`.
 
 ## Features
 
@@ -14,7 +14,7 @@ The app is called MartyMac; the repo and Swift package are `mzmac`.
 
 ## Install
 
-1. Download `MartyMac-1.1.dmg` from the [1.1 release](https://github.com/mpzarde/mzmac/releases/tag/v1.1).
+1. Download `MartyMac-1.1.dmg` from the [1.1 release](https://github.com/mpzarde/martymac/releases/tag/v1.1).
 2. Open it and drag **MartyMac** onto **Applications**.
 3. Open MartyMac from Applications. Its icon appears in the menu bar; there's no window.
 
@@ -95,8 +95,8 @@ From a clone of this repo, the script does all of it, and also resets the permis
 You need Xcode 16+ (or its Command Line Tools) on macOS 15+.
 
 ```bash
-git clone git@github.com:mpzarde/mzmac.git ~/projects/mzmac
-cd ~/projects/mzmac
+git clone git@github.com:mpzarde/martymac.git ~/projects/martymac
+cd ~/projects/martymac
 ./scripts/build-app.sh --install     # builds MartyMac.app, copies to /Applications, launches
 ```
 
