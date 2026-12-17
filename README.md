@@ -74,7 +74,7 @@ A thumbnail then appears in the bottom-right corner for about 6 seconds. The ima
 
 ### Settings
 
-* Keep items for 1, 3, 7 (default), 14, 30 or 90 days, or forever. Pinned items are always kept.
+* Keep items for 1, 3, 7 (default), 14, 30 or 90 days, or forever. Pinned items are always kept. **Clear History…** removes everything that isn't pinned.
 * The shortcuts: Clipboard history, Capture, and the full-screen key used while capturing.
 * Open at Login.
 * Permissions (Screen Recording, Accessibility), all in one place. Changes made in System Settings show up straight away.
