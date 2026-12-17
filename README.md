@@ -1,37 +1,70 @@
 # MartyMac
 
+A small native menu bar app for macOS that keeps a clipboard history, takes screenshots and annotates images. There's no Dock icon, no onboarding and no cloud.
+
+**[Download MartyMac 1.1](https://github.com/mpzarde/mzmac/releases/tag/v1.1)** · macOS 15 Sequoia or later · Apple silicon and Intel · signed with a Developer ID and notarized by Apple
+
 The app is called MartyMac; the repo and Swift package are `mzmac`.
 
-A small native menu bar app that does three things:
+## Features
 
-1. **Clipboard history.** It keeps text and images you copy. The only setting is how many days to keep them.
-2. **Screenshots** of a window, a region or the whole screen, all from one shortcut. They go straight to the clipboard, and into the history.
-3. **Annotate images** with arrows, text, highlight and blur. This works on any image in the history, including screenshots.
+* **Clipboard history.** Keeps the text and images you copy, searchable and in one panel (⇧⌘V). Paste any item back into the app you were in, pin the ones you want to keep, and choose how many days to keep the rest. Password manager entries are skipped.
+* **Screenshots** of a window, a region or the whole screen, all from one shortcut (⇧⌘2). The screen freezes while you pick, and a window can be taken whole even when other windows cover it. Screenshots go straight to the clipboard and into the history.
+* **Annotation.** Arrows, text, highlights and blur, on a screenshot or any image in the history. The result goes to the clipboard, or saves as a PNG, and the original is kept.
 
-There's no Dock icon, no onboarding and no cloud. It runs on macOS 15 Sequoia or later.
+## Install
+
+1. Download `MartyMac-1.1.dmg` from the [1.1 release](https://github.com/mpzarde/mzmac/releases/tag/v1.1).
+2. Open it and drag **MartyMac** onto **Applications**.
+3. Open MartyMac from Applications. Its icon appears in the menu bar; there's no window.
+
+On first use macOS asks for two permissions:
+
+* **Screen Recording**, on the first screenshot. MartyMac explains why, then shows macOS's prompt. Allow it, then take the screenshot again.
+* **Accessibility**, optional, so ↩ in the history pastes the item. Without it, ↩ only copies.
+
+Both are listed in Settings > Permissions with a **Turn On…** button. The first time, it shows macOS's own prompt; after that (macOS prompts only once per app) it opens the right page in System Settings. MartyMac notices the change by itself.
+
+To start it with your Mac, turn on **Open at Login** in Settings.
 
 ## Using it
 
-| | Default shortcut | |
-|---|---|---|
-| Clipboard history | ⇧⌘V | Centered panel: large preview on top, thumbnails along the bottom |
-| Capture | ⇧⌘2 | Freezes the screen under the pointer. Hover highlights a window: click to take the whole window (or the whole screen, if no window is under the pointer). Scroll (or Tab, ↑ ↓) to step back through the windows under the pointer: each is brought to the front, even if covered. Press F to select the whole screen, then click, press Return or press F again to take it (the key can be changed in Settings). Return also takes a highlighted window. Drag to take a region instead. Esc or a right-click cancels |
+Everything is in the menu bar icon: **Clipboard History**, **Capture**, **Settings…**, **About** and **Quit**. Day to day, use the shortcuts:
 
-Both can be changed in **Settings** (menu bar icon > Settings…).
+| | Default shortcut |
+|---|---|
+| Clipboard history | ⇧⌘V |
+| Capture | ⇧⌘2 |
 
-**In the history panel:**
-* Each item shows where it came from and when. Screenshots have a camera icon and are named after what was captured: the window's app (e.g. Finder), Region or Screen
-* Type to search: the list narrows to items whose text (or source app) contains what you typed
-* `←` `→` (or `↑` `↓`) choose
-* `↩` or a double-click pastes into the app you were in. Without Accessibility permission it only copies
-* `⌘P`, or the **Pin** button, pins the item: pinned items are never aged out, trimmed or removed by Clear History
-* `⌘E`, or a double-click on the preview, opens the image in the editor
-* `⌘⌫` deletes the item; `⌘Z` brings it back
-* `⎋` (Esc), or clicking outside, closes the panel
+Both can be changed in **Settings**.
 
-**After a screenshot,** a thumbnail appears in the bottom-right corner for about 6 seconds. The image is already on the clipboard. Click the thumbnail to annotate, or ignore it.
+### Capture
 
-**In the editor:**
+⇧⌘2 freezes the screen under the pointer, and the pointer turns into a crosshair. Then:
+
+* **Hover** highlights the window under the pointer. **Click** (or Return) takes the whole window, even parts covered by other windows. With no window under the pointer, a click takes the whole screen.
+* **Scroll** (or Tab, ↑ ↓) steps back through the windows under the pointer and brings each to the front, so a window hidden behind another can still be picked.
+* **Drag** takes a region instead, including a window you've brought forward.
+* **F** selects the whole screen; click, Return or F again takes it. The key can be changed in Settings.
+* **Esc** or a right-click cancels.
+
+A thumbnail then appears in the bottom-right corner for about 6 seconds. The image is already on the clipboard. Click the thumbnail to annotate it, or ignore it.
+
+### Clipboard history
+
+⇧⌘V opens a centered panel: a large preview on top, thumbnails along the bottom.
+
+* Each item shows where it came from and when. Screenshots have a camera icon and are named after what was captured: the window's app (e.g. Finder), Region or Screen.
+* Type to search: the list narrows to items whose text (or source app) contains what you typed.
+* `←` `→` (or `↑` `↓`) choose.
+* `↩` or a double-click pastes into the app you were in. Without Accessibility permission it only copies.
+* `⌘P`, or the **Pin** button, pins the item: pinned items are never aged out, trimmed or removed by Clear History.
+* `⌘E`, or a double-click on the preview, opens the image in the editor.
+* `⌘⌫` deletes the item; `⌘Z` brings it back.
+* `⎋` (Esc), or clicking outside, closes the panel.
+
+### Editor
+
 * Tools: **Arrow**, **Text**, **Highlight** and **Blur** (⌘1–⌘4). **Color** sets the mark color (yellow to start); the ▾ beside **Arrow** sets how thick new arrows are (Thin, Medium, Thick).
 * Drag on the image to draw an arrow, highlight or blur. With Text, click where the text should go, type, then press Return.
 * ⌘Z / ⇧⌘Z undo and redo.
@@ -39,13 +72,25 @@ Both can be changed in **Settings** (menu bar icon > Settings…).
 * **Cancel** (Esc) closes the editor without copying. While typing text, Esc discards that text instead. Closing with annotations you haven't copied or saved (Esc, ⌘W or the close button) asks first.
 * Annotated images are added to the history as new items, so the original is kept.
 
-**Settings:**
-* Keep items for 1, 3, 7 (default), 14, 30 or 90 days, or forever. Pinned items are always kept.
-* The three shortcuts.
-* Open at Login.
-* See and turn on permissions (Screen Recording, Accessibility) in one place. Changes made in System Settings show up straight away.
+### Settings
 
-## Build and install
+* Keep items for 1, 3, 7 (default), 14, 30 or 90 days, or forever. Pinned items are always kept.
+* The shortcuts: Clipboard history, Capture, and the full-screen key used while capturing.
+* Open at Login.
+* Permissions (Screen Recording, Accessibility), all in one place. Changes made in System Settings show up straight away.
+
+## Uninstall
+
+Quit MartyMac from its menu, then delete it from Applications. Its history is in `~/Library/Application Support/MartyMac/`; delete that folder too if you don't want to keep it. If you turned on Open at Login, also check System Settings > General > Login Items.
+
+From a clone of this repo, the script does all of it, and also resets the permissions:
+
+```bash
+./scripts/uninstall.sh              # quits it, deletes the app, history, settings and permissions
+./scripts/uninstall.sh --keep-data  # same, but keeps history and settings
+```
+
+## Build from source
 
 You need Xcode 16+ (or its Command Line Tools) on macOS 15+.
 
@@ -55,14 +100,7 @@ cd ~/projects/mzmac
 ./scripts/build-app.sh --install     # builds MartyMac.app, copies to /Applications, launches
 ```
 
-On first use macOS will ask for:
-
-* **Screen Recording**, on the first screenshot. MartyMac explains why, then shows macOS's prompt. Allow it, then take the screenshot again.
-* **Accessibility**, optional, to paste on ↩.
-
-Both are listed under Settings > Permissions with a **Turn On…** button. The first time, it shows macOS's own prompt; after that (macOS prompts only once per app) it opens the right page in System Settings. MartyMac notices the change by itself.
-
-With an ad-hoc signature, macOS can treat every rebuild as a new app and ask again. Signing with an Apple Development certificate avoids that. The build script picks the certificate from, in order:
+With an ad-hoc signature, macOS can treat every rebuild as a new app and ask for permissions again. Signing with an Apple Development certificate avoids that. The build script picks the certificate from, in order:
 
 1. `CODESIGN_IDENTITY` in the environment
 2. `CODESIGN_IDENTITY` in `.env` (gitignored; see `.env.example`)
@@ -73,15 +111,6 @@ Otherwise it signs ad-hoc.
 ## Release
 
 `scripts/release.sh` builds a universal app signed with a Developer ID, notarizes and staples it, packages it in a notarized DMG, and checks both with Gatekeeper. With `--publish` it also creates the GitHub release `v<version>` from a clean, pushed `main`, using `RELEASE_NOTES.md` for the notes. `--publish-only` creates that release from the DMG already in `build/`, without building or notarizing again. It needs a Developer ID Application certificate and a `notarytool` keychain profile, both named in `.env` (see `.env.example` and the comment at the top of the script).
-
-## Uninstall
-
-```bash
-./scripts/uninstall.sh              # quits it, deletes the app, history, settings and permissions
-./scripts/uninstall.sh --keep-data  # same, but keeps history and settings
-```
-
-If you turned on Open at Login, also check System Settings > General > Login Items.
 
 ## How it works
 
