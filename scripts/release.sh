@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Build a notarized MartyMac DMG, and with --publish, release it on GitHub.
+# Run it through make:
 #
-#   ./scripts/release.sh                # -> build/MartyMac-<version>.dmg, notarized
-#   ./scripts/release.sh --publish      # ...and create GitHub release v<version>
-#   ./scripts/release.sh --publish-only # release the DMG already in build/,
-#                                       # without building or notarizing again
+#   make dmg      # -> build/MartyMac-<version>.dmg, notarized
+#   make release  # ...and create GitHub release v<version>
+#   make publish  # release the DMG already in build/, without building or
+#                 # notarizing again (--publish-only)
 #
 # Needs, from the environment or .env (gitignored):
 #   RELEASE_IDENTITY  "Developer ID Application: Name (TEAMID)"; if unset, the
@@ -13,7 +14,7 @@
 #                     made once with:
 #                     xcrun notarytool store-credentials <profile> --apple-id <id> --team-id <TEAMID>
 # --publish-only needs neither: only gh, and a DMG built since the app last changed.
-# The version comes from Sources/mzmac/App/AppInfo.swift.
+# The version comes from MARKETING_VERSION in project.yml.
 set -euo pipefail
 
 NAME="MartyMac"
@@ -37,8 +38,8 @@ case "${1:-}" in
   *) fail "unknown option '$1': use --publish or --publish-only" ;;
 esac
 
-VERSION="$(sed -n 's/.*static let version = "\(.*\)".*/\1/p' Sources/mzmac/App/AppInfo.swift)"
-[ -n "$VERSION" ] || fail "could not read the version from AppInfo.swift"
+VERSION="$(sed -n 's/^ *MARKETING_VERSION: *"*\([^"]*\)"*$/\1/p' project.yml)"
+[ -n "$VERSION" ] || fail "could not read MARKETING_VERSION from project.yml"
 TAG="v$VERSION"
 APP="$ROOT/build/$NAME.app"
 DMG="$ROOT/build/$NAME-$VERSION.dmg"
@@ -79,7 +80,7 @@ build_dmg() {
     || fail "notary profile '$PROFILE' doesn't work; see the comment at the top of this script"
 
   # 1. The app: universal, hardened runtime, Developer ID.
-  CODESIGN_IDENTITY="$IDENTITY" UNIVERSAL=1 HARDENED=1 "$ROOT/scripts/build-app.sh"
+  CODESIGN_IDENTITY="$IDENTITY" make app UNIVERSAL=1 TIMESTAMP=1
   codesign --verify --strict --verbose=2 "$APP"
   echo "    architectures: $(lipo -archs "$APP/Contents/MacOS/$NAME")"
 
@@ -113,10 +114,10 @@ build_dmg() {
 
 # Checks that the DMG in build/ is current and notarized, instead of building it.
 check_existing_dmg() {
-  [ -f "$DMG" ] || fail "no $(basename "$DMG") in build/: run ./scripts/release.sh first"
+  [ -f "$DMG" ] || fail "no $(basename "$DMG") in build/: run make dmg first"
   # Only commits that change what goes into the app make the DMG stale.
-  [ "$(stat -f %m "$DMG")" -ge "$(git log -1 --format=%ct -- Sources Package.swift packaging scripts/build-app.sh)" ] \
-    || fail "$(basename "$DMG") is older than the app's last change: run ./scripts/release.sh again"
+  [ "$(stat -f %m "$DMG")" -ge "$(git log -1 --format=%ct -- Sources packaging project.yml Makefile)" ] \
+    || fail "$(basename "$DMG") is older than the app's last change: run make dmg again"
   echo "==> Publishing the existing $(basename "$DMG"), without notarizing again"
   xcrun stapler validate "$DMG" 2>&1 | sed 's/^/    /'
   xcrun stapler validate -q "$DMG" || fail "$(basename "$DMG") has no notarization ticket stapled"
@@ -135,7 +136,7 @@ SHA="$(shasum -a 256 "$DMG" | cut -d' ' -f1)"
 echo "==> $DMG"
 echo "    sha256 $SHA"
 
-[ "$PUBLISH" = "1" ] || { echo "    (not published; run with --publish-only to create GitHub release $TAG from this DMG)"; exit 0; }
+[ "$PUBLISH" = "1" ] || { echo "    (not published; run make publish to create GitHub release $TAG from this DMG)"; exit 0; }
 
 # 5. GitHub release, tagged at HEAD. Notes: RELEASE_NOTES.md if present, plus
 #    install steps and the checksum.

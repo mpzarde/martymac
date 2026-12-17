@@ -1,7 +1,7 @@
 import CoreGraphics
 import Foundation
 import Testing
-@testable import mzmac
+@testable import MartyMac
 
 private func window(_ id: CGWindowID, _ app: String, _ frame: CGRect) -> PickableWindow {
     PickableWindow(id: id, app: app, frame: frame, visible: frame)

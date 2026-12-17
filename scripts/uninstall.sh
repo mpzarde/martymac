@@ -2,10 +2,11 @@
 # Remove MartyMac: quit it, delete the app, its clipboard history, its settings
 # and its Screen Recording / Accessibility permissions.
 #
-#   ./scripts/uninstall.sh              # remove everything
-#   ./scripts/uninstall.sh --keep-data  # keep clipboard history and settings
+#   make uninstall              # remove everything
+#   make uninstall KEEP_DATA=1  # keep clipboard history and settings
 #
-# Also cleans up the app's old name (mzmac.app) if it's still around.
+# Also cleans up the app's old name (mzmac.app) if it's still around. The bundle
+# ID kept its old name, so macOS keeps permissions and settings across the rename.
 set -uo pipefail
 
 BUNDLE_ID="local.mzmac.app"

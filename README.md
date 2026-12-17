@@ -4,8 +4,6 @@ A small native menu bar app for macOS that keeps a clipboard history, takes scre
 
 **[Download MartyMac 1.1](https://github.com/mpzarde/martymac/releases/tag/v1.1)** · macOS 15 Sequoia or later · Apple silicon and Intel · signed with a Developer ID and notarized by Apple
 
-The repo is `martymac`; the Swift package and its executable are still called `mzmac`.
-
 ## Features
 
 * **Clipboard history.** Keeps the text and images you copy, searchable and in one panel (⇧⌘V). Paste any item back into the app you were in, pin the ones you want to keep, and choose how many days to keep the rest. Password manager entries are skipped.
@@ -86,31 +84,31 @@ Quit MartyMac from its menu, then delete it from Applications. Its history is in
 From a clone of this repo, the script does all of it, and also resets the permissions:
 
 ```bash
-./scripts/uninstall.sh              # quits it, deletes the app, history, settings and permissions
-./scripts/uninstall.sh --keep-data  # same, but keeps history and settings
+make uninstall              # quits it, deletes the app, history, settings and permissions
+make uninstall KEEP_DATA=1  # same, but keeps history and settings
 ```
 
 ## Build from source
 
-You need Xcode 16+ (or its Command Line Tools) on macOS 15+.
+You need Xcode 16+ on macOS 15+, and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`). The Xcode project is generated from `project.yml` and isn't committed; every `make` task regenerates it. `make` on its own lists the tasks.
 
 ```bash
 git clone git@github.com:mpzarde/martymac.git ~/projects/martymac
 cd ~/projects/martymac
-./scripts/build-app.sh --install     # builds MartyMac.app, copies to /Applications, launches
+make install     # builds MartyMac.app, copies to /Applications, launches
 ```
 
-With an ad-hoc signature, macOS can treat every rebuild as a new app and ask for permissions again. Signing with an Apple Development certificate avoids that. The build script picks the certificate from, in order:
+With an ad-hoc signature, macOS can treat every rebuild as a new app and ask for permissions again. Signing with an Apple Development certificate avoids that. `make` picks the certificate when it generates the project (`scripts/sign-identity.sh`), from, in order:
 
 1. `CODESIGN_IDENTITY` in the environment
 2. `CODESIGN_IDENTITY` in `.env` (gitignored; see `.env.example`)
 3. a prompt listing your certificates, when run in a terminal. It can save your choice to `.env`
 
-Otherwise it signs ad-hoc.
+Otherwise it signs ad-hoc. Put your team ID in `.env` too, as `DEVELOPMENT_TEAM` (see `.env.example`), so the project opens in Xcode with your team set.
 
 ## Release
 
-`scripts/release.sh` builds a universal app signed with a Developer ID, notarizes and staples it, packages it in a notarized DMG, and checks both with Gatekeeper. With `--publish` it also creates the GitHub release `v<version>` from a clean, pushed `main`, using `RELEASE_NOTES.md` for the notes. `--publish-only` creates that release from the DMG already in `build/`, without building or notarizing again. It needs a Developer ID Application certificate and a `notarytool` keychain profile, both named in `.env` (see `.env.example` and the comment at the top of the script).
+`make dmg` (`scripts/release.sh`) builds a universal app signed with a Developer ID, notarizes and staples it, packages it in a notarized DMG, and checks both with Gatekeeper. `make release` also creates the GitHub release `v<version>` from a clean, pushed `main`, using `RELEASE_NOTES.md` for the notes. `make publish` creates that release from the DMG already in `build/`, without building or notarizing again. It needs a Developer ID Application certificate and a `notarytool` keychain profile, both named in `.env` (see `.env.example` and the comment at the top of the script).
 
 ## How it works
 
@@ -120,8 +118,8 @@ Otherwise it signs ad-hoc.
 * **Editor:** marks are stored in image pixels and redrawn live with SwiftUI `Canvas`. Export flattens them with Core Graphics. Blur pixelates the area, and the pixelation is baked into the exported image.
 
 ```
-Sources/mzmac/
-  App/         MzMacApp (menu bar + Settings scenes), AppController (wiring)
+Sources/MartyMac/
+  App/         MartyMacApp (menu bar + Settings scenes), AppController (wiring)
   Clipboard/   ClipItem, HistoryStore (disk), ClipboardMonitor (polling)
   Capture/     ScreenCapture, CaptureOverlay (frozen-screen picker), CaptureThumbnail (corner preview)
   History/     HistoryPanel (centered panel, keyboard handling)
@@ -129,23 +127,23 @@ Sources/mzmac/
   HotKeys/     HotKeys (model + Carbon), HotKeyRecorder (Settings control)
   Settings/    SettingsView
   Support/     ImageUtil, Paster (⌘V via CGEvent), Panels
-Tests/mzmacTests/   unit tests (swift test)
+Tests/MartyMacTests/  unit tests (make test)
+project.yml           XcodeGen spec: targets, settings, version (MARKETING_VERSION)
+Makefile              every task: build, test, install, icons, release, uninstall
 ```
 
 ## Icon
 
-`packaging/AppIcon.icns` (app icon) and `packaging/MenuBarIcon*.png` (menu bar template) are generated by `scripts/make-icons.py` (needs Pillow). To change the artwork, edit the script, run it and commit the outputs. `packaging/AppIcon-1024.png` is the full-size preview.
+`packaging/AppIcon.icns` (app icon) and `packaging/MenuBarIcon*.png` (menu bar template) are generated by `make icons` (`scripts/make-icons.py`, needs Pillow). To change the artwork, edit the script, run it and commit the outputs. `packaging/AppIcon-1024.png` is the full-size preview.
 
 ## Development
 
 ```bash
-swift build && .build/debug/mzmac
+make run     # debug build; quits any running MartyMac and launches the build
+make xcode   # generate the project and open it in Xcode
+make test
 ```
 
-Running the bare binary works for quick tests, but macOS permissions then attach to Terminal. Use `build-app.sh` for real use.
+The version is `MARKETING_VERSION` in `project.yml`. Add or move source files freely: the project is regenerated from the folders on every `make` task (after a change, run `make project` if Xcode is open).
 
-```bash
-swift test
-```
-
-The tests (`Tests/mzmacTests`, Swift Testing) cover the logic that doesn't need a screen: which windows can be picked and the scroll order through them, point-to-pixel cropping and drawing a raised window, how captures are named, shortcut matching and saved settings, and the history store (duplicates, pruning, pinning, undoing a delete, older history files). The capture overlay itself, ScreenCaptureKit and permissions need a real screen, so check those by hand.
+The tests (`Tests/MartyMacTests`, Swift Testing) cover the logic that doesn't need a screen: which windows can be picked and the scroll order through them, point-to-pixel cropping and drawing a raised window, how captures are named, shortcut matching and saved settings, and the history store (duplicates, pruning, pinning, undoing a delete, older history files). They run inside the app, which starts bare under tests (no menu bar item, hotkeys or history). The capture overlay itself, ScreenCaptureKit and permissions need a real screen, so check those by hand.

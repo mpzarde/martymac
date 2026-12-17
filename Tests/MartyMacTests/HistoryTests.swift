@@ -1,6 +1,6 @@
 import AppKit
 import Testing
-@testable import mzmac
+@testable import MartyMac
 
 private func item(_ text: String, source: String? = nil, daysAgo: Double = 0,
                   pinned: Bool? = nil, captured: Bool? = nil) -> ClipItem {

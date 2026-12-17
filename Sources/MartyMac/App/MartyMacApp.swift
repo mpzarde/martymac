@@ -1,7 +1,20 @@
 import SwiftUI
 
 @main
-struct MzMacApp: App {
+enum Main {
+    static func main() {
+        // When hosting the unit tests, run a bare app: no menu bar item, hotkeys,
+        // clipboard polling or history on disk.
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
+            NSApplication.shared.setActivationPolicy(.prohibited)
+            NSApplication.shared.run()
+            return
+        }
+        MartyMacApp.main()
+    }
+}
+
+struct MartyMacApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     var body: some Scene {
@@ -72,7 +85,7 @@ private extension View {
 
 /// The template glyph from the app bundle (MenuBarIcon.png / @2x), tinted by macOS
 /// for light, dark and highlighted menu bars. Falls back to an SF Symbol when run
-/// outside the bundle (e.g. `swift run`).
+/// outside the bundle.
 struct MenuBarIcon: View {
     private static let image: NSImage? = {
         guard let image = NSImage(named: "MenuBarIcon") else { return nil }
