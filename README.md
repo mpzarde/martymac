@@ -65,6 +65,8 @@ A thumbnail then appears in the bottom-right corner for about 6 seconds. The ima
 
 ### Editor
 
+![A screenshot annotated in MartyMac: an arrow and text point at the search bar, and the browser's profile and bookmarks are blurred](docs/images/annotated.png)
+
 * Tools: **Arrow**, **Text**, **Highlight** and **Blur** (⌘1–⌘4). **Color** sets the mark color (yellow to start); the ▾ beside **Arrow** sets how thick new arrows are (Thin, Medium, Thick).
 * Drag on the image to draw an arrow, highlight or blur. With Text, click where the text should go, type, then press Return.
 * ⌘Z / ⇧⌘Z undo and redo.
