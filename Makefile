@@ -29,7 +29,7 @@ SIGN_FLAGS := $(if $(filter 1,$(TIMESTAMP)),OTHER_CODE_SIGN_FLAGS=--timestamp,)
 XCODEBUILD = xcodebuild -project $(PROJECT) -scheme $(NAME) -derivedDataPath $(DERIVED) -quiet
 
 .DEFAULT_GOAL := help
-.PHONY: help project generate xcode build app install run test icons dmg release publish uninstall clean version
+.PHONY: help project generate xcode build app install run test icons social dmg release publish uninstall clean version
 
 help: ## List the tasks
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z-]+:.*## / {printf "  make %-10s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -75,6 +75,9 @@ test: project ## Run the unit tests
 
 icons: ## Redraw the app and menu bar icons (needs Pillow)
 	python3 scripts/make-icons.py
+
+social: ## Redraw the GitHub link preview image (needs Pillow)
+	python3 scripts/make-social-preview.py
 
 dmg: ## Notarized DMG -> build/MartyMac-<version>.dmg
 	scripts/release.sh
