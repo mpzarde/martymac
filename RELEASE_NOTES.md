@@ -11,3 +11,13 @@
 **Clipboard history:** screenshots are named after what was captured (the window's app, Region or Screen), have a camera icon, and every item shows its date and time.
 
 **Also:** a universal build for Apple silicon and Intel Macs, signed with a Developer ID and notarized by Apple.
+
+## Install
+
+Open `MartyMac-1.1.dmg` and drag **MartyMac** onto **Applications**. It's signed with a Developer ID and notarized by Apple. Requires macOS 15 Sequoia or later, on Apple silicon or Intel.
+
+SHA-256: `2c41065f32a0ce204642cf2ff67e7e03a4f8f1edb4a549f880f4761036c4aac7`
+
+## Uninstall
+
+Quit MartyMac from its menu bar icon, then drag it from Applications to the Trash. To remove your history and settings too, delete `~/Library/Application Support/MartyMac/` and `~/Library/Preferences/local.mzmac.app.plist`. See the [README](https://github.com/mpzarde/martymac#uninstall) for removing its permissions, or for `make uninstall` if you built it from source.
