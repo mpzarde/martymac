@@ -79,22 +79,35 @@ A thumbnail then appears in the bottom-right corner for about 6 seconds. The ima
 
 ## Uninstall
 
-Quit MartyMac from its menu, then delete it from Applications. Its history is in `~/Library/Application Support/MartyMac/`; delete that folder too if you don't want to keep it. If you turned on Open at Login, also check System Settings > General > Login Items.
+### If you installed from the DMG
 
-From a clone of this repo, the script does all of it, and also resets the permissions:
+1. Quit MartyMac from its menu bar icon (**Quit**).
+2. Drag **MartyMac** from Applications to the Trash.
+3. To remove your clipboard history and settings too, delete these in Finder (⇧⌘G, then paste the path):
+   * `~/Library/Application Support/MartyMac/`, the history
+   * `~/Library/Preferences/local.mzmac.app.plist`, the settings
+4. Optionally, remove its permissions: in System Settings > Privacy & Security, open **Screen & System Audio Recording** and **Accessibility**, select MartyMac and click **−**.
+
+If you turned on Open at Login and MartyMac still shows in System Settings > General > Login Items, turn it off there; macOS drops the entry once it notices the app is gone.
+
+### If you built it from source
+
+From your clone of this repo, one command does all of the above, permissions included:
 
 ```bash
 make uninstall              # quits it, deletes the app, history, settings and permissions
 make uninstall KEEP_DATA=1  # same, but keeps history and settings
 ```
 
+This also works for a copy installed from the DMG, as long as it's in /Applications.
+
 ## Build from source
 
-You need Xcode 16+ on macOS 15+, and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`). The Xcode project is generated from `project.yml` and isn't committed; every `make` task regenerates it. `make` on its own lists the tasks.
+You need Xcode 16+ on macOS 15+, and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`). The Xcode project is generated from `project.yml` and isn't committed; every `make` task that builds regenerates it. `make` on its own lists the tasks.
 
 ```bash
-git clone git@github.com:mpzarde/martymac.git ~/projects/martymac
-cd ~/projects/martymac
+git clone https://github.com/mpzarde/martymac.git
+cd martymac
 make install     # builds MartyMac.app, copies to /Applications, launches
 ```
 
