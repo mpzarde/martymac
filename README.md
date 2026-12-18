@@ -166,3 +166,7 @@ make test
 The version is `MARKETING_VERSION` in `project.yml`. Add or move source files freely: the project is regenerated from the folders on every `make` task (after a change, run `make project` if Xcode is open).
 
 The tests (`Tests/MartyMacTests`, Swift Testing) cover the logic that doesn't need a screen: which windows can be picked and the scroll order through them, point-to-pixel cropping and drawing a raised window, how captures are named, shortcut matching and saved settings, and the history store (duplicates, pruning, pinning, undoing a delete, older history files). They run inside the app, which starts bare under tests (no menu bar item, hotkeys or history). The capture overlay itself, ScreenCaptureKit and permissions need a real screen, so check those by hand.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
