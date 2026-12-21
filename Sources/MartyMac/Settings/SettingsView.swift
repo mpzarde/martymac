@@ -50,7 +50,7 @@ struct SettingsView: View {
                                    reserved: [48, 53, 123, 124, 125, 126])
                 } label: {
                     Text("Record GIF while capturing")
-                    Text("Press it while picking to record a GIF instead, again to start; press it again to stop")
+                    Text("Press it to start then to end recording an animated GIF instead of regular screen capture.")
                 }
             }
 
