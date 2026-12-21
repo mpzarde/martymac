@@ -11,6 +11,7 @@ A small native menu bar app for macOS that keeps a clipboard history, takes scre
 * **Clipboard history.** Keeps the text and images you copy, searchable and in one panel (⇧⌘V). Paste any item back into the app you were in, pin the ones you want to keep, and choose how many days to keep the rest. Password manager entries are skipped.
 * **Screenshots** of a window, a region or the whole screen, all from one shortcut (⇧⌘2). The screen freezes while you pick, and a window can be taken whole even when other windows cover it. Screenshots go straight to the clipboard and into the history.
 * **GIF recordings** of the same, up to 10 seconds (or 5, 15 or 30): press ⌘G while picking. They go to the clipboard and the history like screenshots, and paste as animated GIFs.
+* **No clutter.** Screenshots and recordings aren't saved to your Desktop: they live in the history and age out with everything else after 7 days (or 1, 3, 14, 30 or 90, or never), unless you pin them. Save the ones you want to keep as files.
 * **Annotation.** Arrows, text, highlights and blur, on a screenshot or any image in the history. The result goes to the clipboard, or saves as a PNG, and the original is kept.
 
 ## Install
