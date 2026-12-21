@@ -17,6 +17,9 @@ struct SettingsView: View {
     var body: some View {
         Form {
             Section("Clipboard history") {
+                LabeledContent("Shortcut") {
+                    HotKeyRecorder(action: .history, settings: hotKeys)
+                }
                 Picker("Keep items for", selection: $retentionDays) {
                     ForEach(retentionChoices, id: \.self) { days in
                         Text(label(for: days)).tag(days)
@@ -28,11 +31,9 @@ struct SettingsView: View {
                 }
             }
 
-            Section("Shortcuts") {
-                ForEach(HotKeyAction.allCases) { action in
-                    LabeledContent(action.title) {
-                        HotKeyRecorder(action: action, settings: hotKeys)
-                    }
+            Section("Capture shortcuts") {
+                LabeledContent("Capture") {
+                    HotKeyRecorder(action: .capture, settings: hotKeys)
                 }
                 LabeledContent {
                     // Esc, Tab and the arrow keys already do something while capturing.

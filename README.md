@@ -93,7 +93,7 @@ The GIF goes to the clipboard as a file, so it stays animated when pasted into S
 <img src="docs/images/settings.png" width="420" alt="MartyMac Settings: history, shortcuts, permissions and Open at Login">
 
 * Keep items for 1, 3, 7 (default), 14, 30 or 90 days, or forever. Pinned items are always kept. **Clear History…** removes everything that isn't pinned.
-* The shortcuts: Clipboard history, Capture, and the full-screen key used while capturing.
+* Capture shortcuts: Capture, and the full-screen key used while capturing. The clipboard history's shortcut is with its other settings.
 * GIF recordings: the record shortcut (⌘G), the 3-2-1 countdown (on by default), and how long a recording can be: 5, 10 (default), 15 or 30 seconds.
 * Open at Login.
 * Permissions (Screen Recording, Accessibility), all in one place. Changes made in System Settings show up straight away.
