@@ -22,9 +22,7 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
 
     private init(image: CGImage, pointSize: CGSize, kind: String, date: Date,
                  onCopy: @escaping (CGImage, CGSize) -> Void) {
-        let fileDate = DateFormatter()
-        fileDate.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
-        model = EditorModel(image: image, pointSize: pointSize, name: "\(kind) \(fileDate.string(from: date))")
+        model = EditorModel(image: image, pointSize: pointSize, name: ImageUtil.fileName(kind: kind, date: date))
 
         // Show the image at 100% if it fits in 85% of the screen, else scale down.
         let screen = NSScreen.current?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)

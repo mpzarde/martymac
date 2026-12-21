@@ -19,9 +19,9 @@ struct MartyMacApp: App {
 
     var body: some Scene {
         MenuBarExtra {
-            MenuContent(hotKeys: AppController.shared.hotKeys)
+            MenuContent(hotKeys: AppController.shared.hotKeys, recording: AppController.shared.recording)
         } label: {
-            MenuBarIcon()
+            MenuBarIcon(recording: AppController.shared.recording)
         }
         Settings {
             SettingsView(hotKeys: AppController.shared.hotKeys, store: AppController.shared.store)
@@ -37,16 +37,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 struct MenuContent: View {
     @ObservedObject var hotKeys: HotKeySettings
+    @ObservedObject var recording: RecordingController
     @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         Button("Clipboard History") { AppController.shared.toggleHistory() }
             .globalShortcut(hotKeys.bindings[.history])
-        Button("Capture") {
-            // Let the menu close first, or the frozen screen shows it.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { AppController.shared.capture() }
+        if recording.isRecording {
+            Button("Stop Recording") { recording.stop() }
+                .globalShortcut(hotKeys.recordKey)
+        } else {
+            Button("Capture") {
+                // Let the menu close first, or the frozen screen shows it.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { AppController.shared.capture() }
+            }
+                .globalShortcut(hotKeys.bindings[.capture])
         }
-            .globalShortcut(hotKeys.bindings[.capture])
         Divider()
         Button("About MartyMac") { AppInfo.showAbout() }
         Button("Settings…") { showSettings() }
@@ -85,8 +91,10 @@ private extension View {
 
 /// The template glyph from the app bundle (MenuBarIcon.png / @2x), tinted by macOS
 /// for light, dark and highlighted menu bars. Falls back to an SF Symbol when run
-/// outside the bundle.
+/// outside the bundle. A record symbol while a GIF is being recorded.
 struct MenuBarIcon: View {
+    @ObservedObject var recording: RecordingController
+
     private static let image: NSImage? = {
         guard let image = NSImage(named: "MenuBarIcon") else { return nil }
         image.isTemplate = true
@@ -95,7 +103,9 @@ struct MenuBarIcon: View {
     }()
 
     var body: some View {
-        if let image = Self.image {
+        if recording.isRecording {
+            Image(systemName: "record.circle")
+        } else if let image = Self.image {
             Image(nsImage: image)
         } else {
             Image(systemName: "doc.on.clipboard")

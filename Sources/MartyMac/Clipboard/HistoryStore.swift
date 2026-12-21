@@ -2,7 +2,7 @@ import AppKit
 
 /// Clipboard history on disk: ~/Library/Application Support/MartyMac/
 ///   index.json   item metadata, newest first
-///   images/      one PNG per image item
+///   images/      one PNG (or, for a recording, GIF) per image item
 @MainActor
 final class HistoryStore: ObservableObject {
     @Published private(set) var items: [ClipItem] = []
@@ -82,6 +82,25 @@ final class HistoryStore: ObservableObject {
         return item
     }
 
+    /// Moves a finished GIF recording into the history. Returns the new item.
+    @discardableResult
+    func addRecording(at url: URL, width: Int, height: Int, source: String?) -> ClipItem? {
+        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return nil }
+        let hash = ImageUtil.sha256(data)
+        let id = UUID()
+        let fileName = "\(id.uuidString).gif"
+        do {
+            try FileManager.default.moveItem(at: url, to: imagesDirectory.appendingPathComponent(fileName))
+        } catch {
+            Log.info("could not save recording: \(error)")
+            return nil
+        }
+        let item = ClipItem(id: id, date: Date(), kind: .image, text: nil, imageFile: fileName,
+                            pixelWidth: width, pixelHeight: height, hash: hash, source: source, captured: true)
+        insert(item)
+        return item
+    }
+
     private func insert(_ item: ClipItem) {
         items.insert(item, at: 0)
         // Over the limit: drop the oldest unpinned items.
@@ -118,8 +137,13 @@ final class HistoryStore: ObservableObject {
             pasteboard.clearContents()
             pasteboard.setString(item.text ?? "", forType: .string)
         case .image:
-            guard let url = imageURL(for: item), let data = try? Data(contentsOf: url) else { return }
-            ImageUtil.writeToPasteboard(pngData: data)
+            guard let url = imageURL(for: item) else { return }
+            if item.isAnimated {
+                ImageUtil.writeGIFToPasteboard(url, name: ImageUtil.fileName(kind: item.kindName, date: item.date))
+            } else {
+                guard let data = try? Data(contentsOf: url) else { return }
+                ImageUtil.writeToPasteboard(pngData: data)
+            }
         }
         _ = bump(hash: item.hash)
     }

@@ -116,6 +116,13 @@ final class HotKeySettings: ObservableObject {
     static let defaultFullScreenKey = HotKey.with(kVK_ANSI_F, [], "F")
     private static let fullScreenDefaultsKey = "captureKey.fullScreen"
 
+    /// Pressed while capturing, records a GIF of the selection; pressed again
+    /// while recording (in any app), stops. Needs a modifier, since it's a
+    /// global shortcut while recording.
+    @Published private(set) var recordKey: HotKey?
+    static let defaultRecordKey = HotKey.with(kVK_ANSI_G, [.command], "G")
+    private static let recordDefaultsKey = "captureKey.record"
+
     static let defaults: [HotKeyAction: HotKey] = [
         .history: .with(kVK_ANSI_V, [.command, .shift], "V"),
         .capture: .with(kVK_ANSI_2, [.command, .shift], "2"),
@@ -138,33 +145,54 @@ final class HotKeySettings: ObservableObject {
             }
         }
 
-        let key = Self.fullScreenDefaultsKey
-        if defaults.string(forKey: key) == Self.disabledMarker {
-            fullScreenKey = nil
-        } else if let data = defaults.data(forKey: key), let hotKey = try? JSONDecoder().decode(HotKey.self, from: data) {
-            fullScreenKey = hotKey
-        } else {
-            fullScreenKey = Self.defaultFullScreenKey
-        }
+        fullScreenKey = Self.load(Self.fullScreenDefaultsKey, from: defaults, default: Self.defaultFullScreenKey)
+        recordKey = Self.load(Self.recordDefaultsKey, from: defaults, default: Self.defaultRecordKey)
     }
 
-    func setFullScreenKey(_ hotKey: HotKey?) {
-        fullScreenKey = hotKey
-        let defaults = store
+    private static func load(_ key: String, from defaults: UserDefaults, default fallback: HotKey) -> HotKey? {
+        if defaults.string(forKey: key) == disabledMarker { return nil }
+        if let data = defaults.data(forKey: key), let hotKey = try? JSONDecoder().decode(HotKey.self, from: data) {
+            return hotKey
+        }
+        return fallback
+    }
+
+    private func save(_ hotKey: HotKey?, as key: String) {
         if let hotKey, let data = try? JSONEncoder().encode(hotKey) {
-            defaults.set(data, forKey: Self.fullScreenDefaultsKey)
+            store.set(data, forKey: key)
         } else {
-            defaults.set(Self.disabledMarker, forKey: Self.fullScreenDefaultsKey)
+            store.set(Self.disabledMarker, forKey: key)
         }
     }
 
-    /// Sets (or with nil, clears) a binding. A shortcut can only belong to one action.
+    /// False (and nothing changes) if another shortcut already uses this key.
+    @discardableResult
+    func setFullScreenKey(_ hotKey: HotKey?) -> Bool {
+        if let hotKey, hotKey == recordKey || bindings.values.contains(hotKey) { return false }
+        fullScreenKey = hotKey
+        save(hotKey, as: Self.fullScreenDefaultsKey)
+        return true
+    }
+
+    /// False (and nothing changes) if another shortcut already uses this key.
+    @discardableResult
+    func setRecordKey(_ hotKey: HotKey?) -> Bool {
+        if let hotKey, hotKey == fullScreenKey || bindings.values.contains(hotKey) { return false }
+        recordKey = hotKey
+        save(hotKey, as: Self.recordDefaultsKey)
+        return true
+    }
+
+    /// Sets (or with nil, clears) a binding. A shortcut can only belong to one action,
+    /// so one taken from another action (or from capturing) is removed there.
     func set(_ hotKey: HotKey?, for action: HotKeyAction) {
         if let hotKey {
             for (other, existing) in bindings where other != action && existing == hotKey {
                 bindings[other] = nil
                 persist(other)
             }
+            if recordKey == hotKey { setRecordKey(nil) }
+            if fullScreenKey == hotKey { setFullScreenKey(nil) }
         }
         bindings[action] = hotKey
         persist(action)
@@ -172,13 +200,7 @@ final class HotKeySettings: ObservableObject {
     }
 
     private func persist(_ action: HotKeyAction) {
-        let defaults = store
-        let key = Self.defaultsKey(action)
-        if let hotKey = bindings[action], let data = try? JSONEncoder().encode(hotKey) {
-            defaults.set(data, forKey: key)
-        } else {
-            defaults.set(Self.disabledMarker, forKey: key)
-        }
+        save(bindings[action], as: Self.defaultsKey(action))
     }
 }
 

@@ -81,6 +81,7 @@ final class HistoryViewModel: ObservableObject {
 final class HistoryPanelController: NSObject, NSWindowDelegate {
     var onPaste: ((ClipItem) -> Void)?
     var onEdit: ((ClipItem) -> Void)?
+    var onSave: ((ClipItem) -> Void)?
 
     private let panel: FloatingPanel
     private let model: HistoryViewModel
@@ -96,7 +97,8 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
             model: model,
             store: store,
             onPaste: { [weak self] item in self?.paste(item) },
-            onEdit: { [weak self] item in self?.edit(item) }
+            onEdit: { [weak self] item in self?.edit(item) },
+            onSave: { [weak self] item in self?.save(item) }
         )
         panel.contentView = FirstMouseHostingView(rootView: view)
     }
@@ -130,9 +132,23 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
     }
 
     private func edit(_ item: ClipItem) {
-        guard item.kind == .image else { return }
+        // Animated GIFs can't be edited yet.
+        guard item.kind == .image, !item.isAnimated else {
+            NSSound.beep()
+            return
+        }
         hide()
         onEdit?(item)
+    }
+
+    private func save(_ item: ClipItem) {
+        guard item.kind == .image else {
+            NSSound.beep()
+            return
+        }
+        // The Save panel takes focus, which would close this panel anyway.
+        hide()
+        onSave?(item)
     }
 
     // Key handling sits in a local monitor rather than SwiftUI focus, so arrow keys
@@ -170,6 +186,8 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
             model.undoDelete()
         case 14 where flags == .command:         // ⌘E
             if let item = model.selected { edit(item) }
+        case 1 where flags == .command:          // ⌘S
+            if let item = model.selected { save(item) }
         case 35 where flags == .command:         // ⌘P
             model.togglePinSelected()
         default:
@@ -185,6 +203,7 @@ private struct HistoryView: View {
     @ObservedObject private var permissions = Permissions.shared // Paste vs Copy
     let onPaste: (ClipItem) -> Void
     let onEdit: (ClipItem) -> Void
+    let onSave: (ClipItem) -> Void
     @FocusState private var searchFocused: Bool
 
     var body: some View {
@@ -251,9 +270,10 @@ private struct HistoryView: View {
     private func header(_ item: ClipItem) -> some View {
         HStack(spacing: 8) {
             Image(systemName: item.isCapture ? "camera.viewfinder" : item.kind == .image ? "photo" : "text.alignleft")
-                .help(item.isCapture ? "Screenshot" : item.kind == .image ? "Image" : "Text")
+                .help(item.isAnimated ? "GIF recording" : item.isCapture ? "Screenshot" : item.kind == .image ? "Image" : "Text")
             Text(item.source ?? (item.kind == .image ? "Image" : "Text"))
                 .fontWeight(.semibold)
+            if item.isAnimated { GIFBadge() }
             Text(Self.dateFormatter.string(from: item.date))
             if let dimensions = item.dimensions { Text(dimensions) }
             if let text = item.text { Text("\(text.count) characters") }
@@ -264,8 +284,16 @@ private struct HistoryView: View {
                 Label(item.isPinned ? "Unpin" : "Pin", systemImage: item.isPinned ? "pin.slash" : "pin")
             }
             .help(item.isPinned ? "Unpin: let it age out normally (⌘P)" : "Pin: keep it until you delete it (⌘P)")
-            if item.kind == .image {
+            if item.isAnimated {
+                Text("Animated GIFs can't be edited yet")
+                    .foregroundStyle(.tertiary)
+            } else if item.kind == .image {
                 Button("Edit") { onEdit(item) }
+                    .help("Annotate it (⌘E)")
+            }
+            if item.kind == .image {
+                Button("Save…") { onSave(item) }
+                    .help(item.isAnimated ? "Save as GIF (⌘S)" : "Save as PNG (⌘S)")
             }
             Button(Paster.canPaste ? "Paste" : "Copy") { onPaste(item) }
                 .keyboardShortcut(.defaultAction)
@@ -287,7 +315,15 @@ private struct HistoryView: View {
             }
             .background(Color(nsColor: .textBackgroundColor).opacity(0.7), in: RoundedRectangle(cornerRadius: 10))
         case .image:
-            if let url = store.imageURL(for: item),
+            if item.isAnimated, let url = store.imageURL(for: item) {
+                // At most its own size (a GIF's pixels are points), otherwise fitted.
+                AnimatedImage(url: url)
+                    .aspectRatio(CGFloat(item.pixelWidth ?? 4) / CGFloat(max(item.pixelHeight ?? 3, 1)),
+                                 contentMode: .fit)
+                    .frame(maxWidth: CGFloat(item.pixelWidth ?? 10_000), maxHeight: CGFloat(item.pixelHeight ?? 10_000))
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .shadow(radius: 4)
+            } else if let url = store.imageURL(for: item),
                let image = ThumbnailCache.shared.image(for: item, url: url, maxPixelSize: ThumbnailCache.previewSize) {
                 Image(decorative: image, scale: 1)
                     .resizable()
@@ -328,6 +364,7 @@ private struct HistoryView: View {
             hint("↩", Paster.canPaste ? "paste" : "copy")
             hint("⌘P", "pin")
             hint("⌘E", "edit image")
+            hint("⌘S", "save")
             hint("⌘⌫", "delete")
             hint("⎋", "close")
             Spacer()
@@ -381,6 +418,11 @@ private struct ThumbnailCard: View {
         }
         .frame(width: 140, height: 92)
         .clipShape(RoundedRectangle(cornerRadius: 8))
+        .overlay(alignment: .bottomLeading) {
+            if item.isAnimated {
+                GIFBadge().padding(4)
+            }
+        }
         .overlay(alignment: .topTrailing) {
             if item.isPinned {
                 Image(systemName: "pin.fill")
@@ -396,5 +438,17 @@ private struct ThumbnailCard: View {
                 .stroke(isSelected ? Color.accentColor : Color.primary.opacity(0.15), lineWidth: isSelected ? 3 : 1)
         )
         .contentShape(Rectangle())
+    }
+}
+
+/// Marks a GIF recording.
+private struct GIFBadge: View {
+    var body: some View {
+        Text("GIF")
+            .font(.system(size: 9, weight: .bold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 4)
+            .padding(.vertical, 1)
+            .background(Color.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 3))
     }
 }

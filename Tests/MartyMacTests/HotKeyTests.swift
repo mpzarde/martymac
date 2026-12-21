@@ -83,6 +83,33 @@ final class HotKeySettingsTests {
         #expect(reloaded.fullScreenKey == nil)
     }
 
+    @Test func recordKeyDefaultsToCommandGAndIsKept() {
+        let store = defaults()
+        let settings = HotKeySettings(defaults: store)
+        #expect(settings.recordKey == HotKey.with(kVK_ANSI_G, [.command], "G"))
+        let newKey = HotKey.with(kVK_ANSI_R, [.command, .option], "R")
+        #expect(settings.setRecordKey(newKey))
+        #expect(HotKeySettings(defaults: store).recordKey == newKey)
+        settings.setRecordKey(nil)
+        #expect(HotKeySettings(defaults: store).recordKey == nil)
+    }
+
+    @Test func recordKeyCantTakeAnotherShortcut() {
+        let settings = HotKeySettings(defaults: defaults())
+        #expect(!settings.setRecordKey(settings.bindings[.capture]))
+        #expect(settings.recordKey == HotKeySettings.defaultRecordKey)
+        settings.setFullScreenKey(HotKey.with(kVK_ANSI_F, [.command], "F"))
+        #expect(!settings.setRecordKey(HotKey.with(kVK_ANSI_F, [.command], "F")))
+        #expect(!settings.setFullScreenKey(HotKeySettings.defaultRecordKey))
+    }
+
+    @Test func aGlobalShortcutTakesTheRecordKey() {
+        let settings = HotKeySettings(defaults: defaults())
+        settings.set(HotKeySettings.defaultRecordKey, for: .history)
+        #expect(settings.bindings[.history] == HotKeySettings.defaultRecordKey)
+        #expect(settings.recordKey == nil)
+    }
+
     @Test func aShortcutBelongsToOneAction() {
         let settings = HotKeySettings(defaults: defaults())
         let captureKey = settings.bindings[.capture]

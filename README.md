@@ -10,6 +10,7 @@ A small native menu bar app for macOS that keeps a clipboard history, takes scre
 
 * **Clipboard history.** Keeps the text and images you copy, searchable and in one panel (⇧⌘V). Paste any item back into the app you were in, pin the ones you want to keep, and choose how many days to keep the rest. Password manager entries are skipped.
 * **Screenshots** of a window, a region or the whole screen, all from one shortcut (⇧⌘2). The screen freezes while you pick, and a window can be taken whole even when other windows cover it. Screenshots go straight to the clipboard and into the history.
+* **GIF recordings** of the same, up to 10 seconds (or 5, 15 or 30): press ⌘G while picking. They go to the clipboard and the history like screenshots, and paste as animated GIFs.
 * **Annotation.** Arrows, text, highlights and blur, on a screenshot or any image in the history. The result goes to the clipboard, or saves as a PNG, and the original is kept.
 
 ## Install
@@ -46,9 +47,19 @@ Both can be changed in **Settings**.
 * **Scroll** (or Tab, ↑ ↓) steps back through the windows under the pointer and brings each to the front, so a window hidden behind another can still be picked.
 * **Drag** takes a region instead, including a window you've brought forward.
 * **F** selects the whole screen; click, Return or F again takes it. The key can be changed in Settings.
+* **⌘G** records a GIF instead: the outline turns red, then click, drag, Return or ⌘G again starts recording what's selected. See [Recording a GIF](#recording-a-gif).
 * **Esc** or a right-click cancels.
 
 A thumbnail then appears in the bottom-right corner for about 6 seconds. The image is already on the clipboard. Click the thumbnail to annotate it, or ignore it.
+
+#### Recording a GIF
+
+While picking, press **⌘G**, then click a window, drag a region, or press Return or ⌘G again for what's selected. A window is recorded on its own, even where other windows cover it; a region or the whole screen is recorded as it is on screen, pointer included. A red outline marks what's being recorded, with a bar showing the seconds left.
+
+* **⌘G** again (in any app), **Stop**, or ⇧⌘2 stops and keeps the GIF. Recording stops by itself after 10 seconds; Settings can make that 5, 15 or 30.
+* **Esc** or the ✕ throws the recording away.
+
+The GIF goes to the clipboard as a file, so it stays animated when pasted into Slack, Messages, Mail or a browser, and into the history. Click its thumbnail to see it there. GIFs are recorded at one pixel per point (at most 1,280 pixels wide or tall) and up to 15 frames per second, only when something changes. ⌘G can be changed in Settings.
 
 ### Clipboard history
 
@@ -59,7 +70,8 @@ A thumbnail then appears in the bottom-right corner for about 6 seconds. The ima
 * `←` `→` (or `↑` `↓`) choose.
 * `↩` or a double-click pastes into the app you were in. Without Accessibility permission it only copies.
 * `⌘P`, or the **Pin** button, pins the item: pinned items are never aged out, trimmed or removed by Clear History.
-* `⌘E`, or a double-click on the preview, opens the image in the editor.
+* `⌘E`, or a double-click on the preview, opens the image in the editor. GIF recordings can't be edited yet.
+* `⌘S`, or the **Save…** button, saves the image as a PNG, or a recording as a GIF.
 * `⌘⌫` deletes the item; `⌘Z` brings it back.
 * `⎋` (Esc), or clicking outside, closes the panel.
 
@@ -79,7 +91,8 @@ A thumbnail then appears in the bottom-right corner for about 6 seconds. The ima
 <img src="docs/images/settings.png" width="420" alt="MartyMac Settings: history, shortcuts, permissions and Open at Login">
 
 * Keep items for 1, 3, 7 (default), 14, 30 or 90 days, or forever. Pinned items are always kept. **Clear History…** removes everything that isn't pinned.
-* The shortcuts: Clipboard history, Capture, and the full-screen key used while capturing.
+* The shortcuts: Clipboard history, Capture, and the full-screen and record keys used while capturing.
+* How long GIF recordings can be: 5, 10 (default), 15 or 30 seconds.
 * Open at Login.
 * Permissions (Screen Recording, Accessibility), all in one place. Changes made in System Settings show up straight away.
 
@@ -131,8 +144,9 @@ Otherwise it signs ad-hoc. Put your team ID in `.env` too, as `DEVELOPMENT_TEAM`
 
 ## How it works
 
-* **Clipboard:** polls `NSPasteboard` every 0.4 s, since macOS has no change notification. It skips items that password managers mark as concealed or transient, and it skips Finder file copies. Duplicates move to the top instead of being stored twice. Up to 1,000 items are kept, in `~/Library/Application Support/MartyMac/` (`index.json` plus a PNG per image).
+* **Clipboard:** polls `NSPasteboard` every 0.4 s, since macOS has no change notification. It skips items that password managers mark as concealed or transient, and it skips Finder file copies. Duplicates move to the top instead of being stored twice. Up to 1,000 items are kept, in `~/Library/Application Support/MartyMac/` (`index.json` plus a PNG per image, or a GIF per recording).
 * **Screenshots:** ScreenCaptureKit takes a snapshot of the display under the pointer, without the pointer. A full-screen overlay shows that frozen image, highlights the window under the cursor (from `CGWindowListCopyWindowInfo`) and switches to a region on drag. Each window is also captured on its own in the background, so scrolling can draw a window above the ones covering it; clicking saves that unobscured image. A region is cropped from what was shown, raised window included, at full Retina resolution. The PNG keeps its DPI, so it pastes at the right size.
+* **GIF recordings:** an `SCStream` delivers frames when the screen changes, at most 15 a second. ImageIO's own GIF writer holds every frame until the end (gigabytes for 30 seconds), so MartyMac has ImageIO encode one frame at a time and splices the frames into the file as they come (`GIFWriter`). Each frame after the first holds only the rectangle that changed, which keeps memory flat and files small.
 * **Hotkeys:** uses Carbon `RegisterEventHotKey`, which works everywhere without extra permissions. If another app already owns a shortcut, Settings shows a ⚠︎ next to it.
 * **Editor:** marks are stored in image pixels and redrawn live with SwiftUI `Canvas`. Export flattens them with Core Graphics. Blur pixelates the area, and the pixelation is baked into the exported image.
 

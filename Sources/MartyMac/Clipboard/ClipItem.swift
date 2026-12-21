@@ -25,12 +25,27 @@ struct ClipItem: Codable, Identifiable, Hashable {
     /// Older screenshots were saved with the source "Screenshot".
     var isCapture: Bool { captured ?? (source == "Screenshot") }
 
+    /// A GIF recording. Still an image item, so the history file stays readable
+    /// by versions without GIFs (they show its first frame).
+    var isAnimated: Bool { kind == .image && imageFile?.lowercased().hasSuffix(".gif") == true }
+
+    /// What it is, for window titles and the name Save… suggests.
+    var kindName: String {
+        if isAnimated { return "Recording" }
+        return isCapture ? "Screenshot" : "Image"
+    }
+
     /// Case- and diacritic-insensitive match against the text and the source app name.
     func matches(_ query: String) -> Bool {
         let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
         if let text, text.range(of: query, options: options) != nil { return true }
         if let source, source.range(of: query, options: options) != nil { return true }
-        if isCapture, "Screenshot".range(of: query, options: options) != nil { return true }
+        if isAnimated {
+            if "Recording".range(of: query, options: options) != nil { return true }
+            if "GIF".range(of: query, options: options) != nil { return true }
+        } else if isCapture, "Screenshot".range(of: query, options: options) != nil {
+            return true
+        }
         return false
     }
 

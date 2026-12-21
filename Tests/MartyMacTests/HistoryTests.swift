@@ -29,6 +29,19 @@ struct ClipItemTests {
         #expect(!item("y", source: "Finder").matches("screenshot"))
     }
 
+    @Test func recordingsAreAnimatedCapturesFoundAsGIFs() throws {
+        let gif = ClipItem(id: UUID(), date: Date(), kind: .image, text: nil, imageFile: "x.gif",
+                           pixelWidth: 10, pixelHeight: 10, hash: "g", source: "Finder", captured: true)
+        let png = ClipItem(id: UUID(), date: Date(), kind: .image, text: nil, imageFile: "x.png",
+                           pixelWidth: 10, pixelHeight: 10, hash: "p", source: "Finder", captured: true)
+        #expect(gif.isAnimated && gif.isCapture)
+        #expect(!png.isAnimated)
+        #expect(gif.kindName == "Recording" && png.kindName == "Screenshot")
+        #expect(gif.matches("gif") && gif.matches("recording") && gif.matches("finder"))
+        #expect(!gif.matches("screenshot"))
+        #expect(!png.matches("gif"))
+    }
+
     @Test func searchIgnoresCaseAndAccents() {
         #expect(item("Café au lait").matches("cafe"))
     }
@@ -92,6 +105,23 @@ final class HistoryStoreTests {
         reloaded.load()
         #expect(reloaded.items.first?.source == "Finder")
         #expect(reloaded.items.first?.isCapture == true)
+    }
+
+    @Test func recordingIsMovedIntoTheHistory() throws {
+        let store = HistoryStore(directory: directory)
+        let source = FileManager.default.temporaryDirectory.appendingPathComponent("MartyMacTests-\(UUID().uuidString).gif")
+        let writer = try GIFWriter(url: source, width: 4, height: 4)
+        try writer.add(GIFFrame(width: 4, height: 4, pixels: Array(repeating: 0xFFFF_0000, count: 16)), at: 0)
+        try writer.finish(at: 1)
+
+        let item = try #require(store.addRecording(at: source, width: 4, height: 4, source: "Region"))
+        #expect(item.isAnimated && item.isCapture)
+        #expect(item.dimensions == "4 × 4")
+        #expect(!FileManager.default.fileExists(atPath: source.path))
+        let url = try #require(store.imageURL(for: item))
+        #expect(url.pathExtension == "gif")
+        #expect(FileManager.default.fileExists(atPath: url.path))
+        #expect(store.items.first == item)
     }
 
     @Test func copiedImagesAreNotCaptures() throws {

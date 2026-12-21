@@ -78,13 +78,19 @@ enum OverlayChoice {
 /// Scrolling (or Tab / arrow keys) steps back through the windows under the
 /// pointer, raising each over the ones covering it. A key (F unless changed in
 /// Settings) selects the whole screen. Click or Return takes the selection. A click without dragging takes
-/// the highlighted window, or the whole screen when no window is under the cursor.
+/// the highlighted window, or the whole screen when no window is under the cursor. The record key (⌘G
+/// unless changed) switches to recording a GIF of the selection instead; pressed again, it starts.
 @MainActor
 enum FrozenCapture {
     enum Failure: Error { case noScreen, noDisplay, snapshot(Error) }
 
+    enum Outcome {
+        case image(CaptureResult)
+        case recording(RecordingTarget)
+    }
+
     /// Nil when the user cancelled.
-    static func run() async throws -> CaptureResult? {
+    static func run() async throws -> Outcome? {
         guard let screen = NSScreen.current,
               let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
         else { throw Failure.noScreen }
@@ -106,7 +112,8 @@ enum FrozenCapture {
         let scale = CGFloat(screenImage.width) / displayBounds.width
 
         let overlay = CaptureOverlayController(screen: screen, image: screenImage, windows: windows,
-                                               fullScreenKey: AppController.shared.hotKeys.fullScreenKey)
+                                               fullScreenKey: AppController.shared.hotKeys.fullScreenKey,
+                                               recordKey: AppController.shared.hotKeys.recordKey)
 
         // Each window on its own, front to back, so scrolling can raise it.
         let scWindows = Dictionary(content.windows.map { ($0.windowID, $0) }, uniquingKeysWith: { a, _ in a })
@@ -121,23 +128,68 @@ enum FrozenCapture {
         }
         defer { loader.cancel() }
 
-        guard let (choice, picked) = await overlay.run() else { return nil }
+        guard let picked = await overlay.run() else { return nil }
 
-        switch choice {
+        if picked.record {
+            return recordingTarget(for: picked.choice, windows: picked.windows, content: content,
+                                   displayID: displayID, screen: screen).map { .recording($0) }
+        }
+        let image: CaptureResult?
+        switch picked.choice {
         case .window(let index):
-            let window = picked[index]
-            if let image = window.image {
-                return result(image, scale: scale, label: window.app)
+            let window = picked.windows[index]
+            if let windowImage = window.image {
+                image = result(windowImage, scale: scale, label: window.app)
+            } else {
+                image = crop(screenImage, to: window.visible, scale: scale, label: window.app)
             }
-            return crop(screenImage, to: window.visible, scale: scale, label: window.app)
         case .region(let rect, let raised):
             var source = screenImage
-            if let raised, let composed = compose(screenImage, raising: picked[raised], scale: scale) {
+            if let raised, let composed = compose(screenImage, raising: picked.windows[raised], scale: scale) {
                 source = composed
             }
             let label = CaptureGeometry.regionLabel(rect, displaySize: displayBounds.size)
-            return crop(source, to: rect, scale: scale, label: label)
+            image = crop(source, to: rect, scale: scale, label: label)
         }
+        return image.map { .image($0) }
+    }
+
+    /// A window is recorded on its own, even where other windows cover it. A region
+    /// (or the whole screen) is recorded live, as it is on screen: a window raised
+    /// while picking isn't really in front, so it shows only as far as it's visible.
+    private static func recordingTarget(for choice: OverlayChoice, windows: [PickableWindow],
+                                        content: SCShareableContent, displayID: CGDirectDisplayID,
+                                        screen: NSScreen) -> RecordingTarget? {
+        let displaySize = screen.frame.size
+        /// Display top-left points to AppKit screen coordinates.
+        let onScreen = { (rect: CGRect) in
+            CGRect(x: screen.frame.minX + rect.minX, y: screen.frame.maxY - rect.maxY,
+                   width: rect.width, height: rect.height)
+        }
+        if case .window(let index) = choice,
+           let scWindow = content.windows.first(where: { $0.windowID == windows[index].id }) {
+            let window = windows[index]
+            return RecordingTarget(filter: SCContentFilter(desktopIndependentWindow: scWindow), sourceRect: nil,
+                                   pointSize: scWindow.frame.size, label: window.app,
+                                   screenFrame: onScreen(window.visible))
+        }
+        let rect: CGRect
+        switch choice {
+        case .window(let index): rect = windows[index].visible
+        case .region(let region, _): rect = region
+        }
+        guard let display = content.displays.first(where: { $0.displayID == displayID }) else { return nil }
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        let ownApps = content.applications.filter { $0.processID == ownPID }
+        let filter = SCContentFilter(display: display, excludingApplications: ownApps, exceptingWindows: [])
+        let label: String
+        if case .window(let index) = choice {
+            label = windows[index].app
+        } else {
+            label = CaptureGeometry.regionLabel(rect, displaySize: displaySize)
+        }
+        return RecordingTarget(filter: filter, sourceRect: rect, pointSize: rect.size, label: label,
+                               screenFrame: onScreen(rect))
     }
 
     static func result(_ image: CGImage, scale: CGFloat, label: String) -> CaptureResult? {
@@ -212,16 +264,23 @@ enum FrozenCapture {
 final class CaptureOverlayController {
     private let panel: FloatingPanel
     private let view: CaptureOverlayView
-    private var continuation: CheckedContinuation<(OverlayChoice, [PickableWindow])?, Never>?
+    private var continuation: CheckedContinuation<Picked?, Never>?
     /// The app that was active before the overlay, to hand focus back to.
     private var previousApp: NSRunningApplication?
 
-    init(screen: NSScreen, image: CGImage, windows: [PickableWindow], fullScreenKey: HotKey?) {
+    /// What the user picked, the windows (with their images so far), and whether to record it.
+    struct Picked {
+        let choice: OverlayChoice
+        let windows: [PickableWindow]
+        let record: Bool
+    }
+
+    init(screen: NSScreen, image: CGImage, windows: [PickableWindow], fullScreenKey: HotKey?, recordKey: HotKey?) {
         panel = FloatingPanel.make(size: screen.frame.size)
         view = CaptureOverlayView(frame: NSRect(origin: .zero, size: screen.frame.size),
                                   image: image, windows: windows,
                                   pixelScale: CGFloat(image.width) / screen.frame.width,
-                                  fullScreenKey: fullScreenKey)
+                                  fullScreenKey: fullScreenKey, recordKey: recordKey)
         panel.level = .screenSaver
         panel.hasShadow = false
         panel.isOpaque = true
@@ -237,7 +296,7 @@ final class CaptureOverlayController {
         view.setImage(image, forWindowAt: index)
     }
 
-    func run() async -> (OverlayChoice, [PickableWindow])? {
+    func run() async -> Picked? {
         await withCheckedContinuation { continuation in
             self.continuation = continuation
             // macOS only lets the active app change the pointer, so MartyMac
@@ -265,7 +324,7 @@ final class CaptureOverlayController {
         // Back to the app the user was in, so focus and paste go where they expect.
         previousApp?.activate()
         previousApp = nil
-        continuation?.resume(returning: choice.map { ($0, view.windows) })
+        continuation?.resume(returning: choice.map { Picked(choice: $0, windows: view.windows, record: view.recordArmed) })
         continuation = nil
     }
 }
@@ -280,6 +339,10 @@ final class CaptureOverlayView: NSView {
     /// again, takes it.
     private let fullScreenKey: HotKey?
     private var fullScreen = false
+    /// Switches to recording a GIF of what's picked next; pressed again, records
+    /// what's selected now.
+    private let recordKey: HotKey?
+    private(set) var recordArmed = false
     /// What scrolling steps through at the current spot, front first; never empty.
     private var steps: [CaptureStep] = [CaptureStep(window: nil, raised: false)]
     private var depth = 0
@@ -292,11 +355,13 @@ final class CaptureOverlayView: NSView {
     /// Trackpad scrolling (in points) per step, so one swipe moves about one window.
     private static let scrollStep: CGFloat = 24
 
-    init(frame: NSRect, image: CGImage, windows: [PickableWindow], pixelScale: CGFloat, fullScreenKey: HotKey?) {
+    init(frame: NSRect, image: CGImage, windows: [PickableWindow], pixelScale: CGFloat, fullScreenKey: HotKey?,
+         recordKey: HotKey?) {
         self.image = NSImage(cgImage: image, size: frame.size)
         self.windows = windows
         self.pixelScale = pixelScale
         self.fullScreenKey = fullScreenKey
+        self.recordKey = recordKey
         super.init(frame: frame)
     }
 
@@ -452,6 +517,15 @@ final class CaptureOverlayView: NSView {
 
     override func keyDown(with event: NSEvent) {
         guard dragStart == nil else { return }
+        if let recordKey, recordKey.matches(event) {
+            if recordArmed {
+                takeSelection()
+            } else {
+                recordArmed = true
+                needsDisplay = true
+            }
+            return
+        }
         if let fullScreenKey, fullScreenKey.matches(event) {
             if fullScreen {
                 takeSelection()
@@ -500,7 +574,7 @@ final class CaptureOverlayView: NSView {
 
         let border = NSBezierPath(rect: selection.insetBy(dx: 1, dy: 1))
         border.lineWidth = 2
-        NSColor.controlAccentColor.setStroke()
+        (recordArmed ? NSColor.systemRed : NSColor.controlAccentColor).setStroke()
         border.stroke()
 
         drawSizeLabel(for: selection)
@@ -513,7 +587,12 @@ final class CaptureOverlayView: NSView {
         if picking, let index = current.window, windows[index].image != nil { size = windows[index].frame.size }
         var text = "\(Int((size.width * pixelScale).rounded())) × \(Int((size.height * pixelScale).rounded()))"
         if picking, let index = current.window { text = "\(windows[index].app)   " + text }
-        if fullScreen && dragRect == nil { text += "   Full screen: click or ↩ to take it" }
+        let verb = recordArmed ? "record" : "take"
+        if fullScreen && dragRect == nil {
+            text += "   Full screen: click or ↩ to \(verb) it"
+        } else if recordArmed && dragRect == nil {
+            text += "   Record a GIF: click, drag, or \(recordKey?.display ?? "↩") to start"
+        }
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium),
             .foregroundColor: NSColor.white,

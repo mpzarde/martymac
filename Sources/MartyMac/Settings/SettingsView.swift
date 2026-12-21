@@ -6,6 +6,7 @@ struct SettingsView: View {
     @ObservedObject var store: HistoryStore
 
     @AppStorage(AppController.retentionKey) private var retentionDays = AppController.defaultRetentionDays
+    @AppStorage(RecordingController.maxSecondsKey) private var maxRecordingSeconds = RecordingController.defaultMaxSeconds
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @ObservedObject private var permissions = Permissions.shared
     @State private var confirmClear = false
@@ -35,12 +36,29 @@ struct SettingsView: View {
                 LabeledContent {
                     // Esc, Tab and the arrow keys already do something while capturing.
                     HotKeyRecorder(binding: hotKeys.fullScreenKey,
-                                   onSet: { hotKeys.setFullScreenKey($0) },
+                                   onSet: { if !hotKeys.setFullScreenKey($0) { NSSound.beep() } },
                                    requiresModifier: false,
                                    reserved: [48, 53, 123, 124, 125, 126])
                 } label: {
                     Text("Full screen while capturing")
                     Text("Press it while picking to select the whole screen, again to take it")
+                }
+                LabeledContent {
+                    // A global shortcut while recording, so it needs a modifier.
+                    HotKeyRecorder(binding: hotKeys.recordKey,
+                                   onSet: { if !hotKeys.setRecordKey($0) { NSSound.beep() } },
+                                   reserved: [48, 53, 123, 124, 125, 126])
+                } label: {
+                    Text("Record GIF while capturing")
+                    Text("Press it while picking to record a GIF instead, again to start; press it again to stop")
+                }
+            }
+
+            Section("GIF recordings") {
+                Picker("Stop recording after", selection: $maxRecordingSeconds) {
+                    ForEach(RecordingController.maxSecondsChoices, id: \.self) { seconds in
+                        Text("\(seconds) seconds").tag(seconds)
+                    }
                 }
             }
 

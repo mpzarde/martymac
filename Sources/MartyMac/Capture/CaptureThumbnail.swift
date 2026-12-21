@@ -2,7 +2,8 @@ import AppKit
 import SwiftUI
 
 /// The little preview that appears in the corner after a capture. Click it to
-/// annotate; otherwise it disappears after a few seconds.
+/// annotate (or, for a GIF recording, to see it in the history); otherwise it
+/// disappears after a few seconds.
 @MainActor
 final class CaptureThumbnailController {
     private var panel: FloatingPanel?
@@ -10,9 +11,19 @@ final class CaptureThumbnailController {
     private static let visibleSeconds: Double = 6
 
     func show(image: CGImage, onClick: @escaping () -> Void) {
+        show(.still(image), size: CGSize(width: image.width, height: image.height),
+             hint: "Click to annotate", onClick: onClick)
+    }
+
+    func show(animated url: URL, size: CGSize, onClick: @escaping () -> Void) {
+        show(.animated(url), size: size, hint: "Click to show in history", onClick: onClick)
+    }
+
+    private func show(_ content: ThumbnailContent, size imageSize: CGSize, hint: String,
+                      onClick: @escaping () -> Void) {
         close()
         let maxSide: CGFloat = 200
-        let aspect = CGFloat(image.width) / CGFloat(max(image.height, 1))
+        let aspect = imageSize.width / max(imageSize.height, 1)
         let size = aspect >= 1
             ? NSSize(width: maxSide, height: max(60, maxSide / aspect))
             : NSSize(width: max(60, maxSide * aspect), height: maxSide)
@@ -20,7 +31,8 @@ final class CaptureThumbnailController {
         let panel = FloatingPanel.make(size: size)
         panel.becomesKeyOnlyIfNeeded = true
         let view = CaptureThumbnailView(
-            image: image,
+            content: content,
+            hint: hint,
             onClick: { [weak self] in
                 self?.close()
                 onClick()
@@ -58,8 +70,14 @@ final class CaptureThumbnailController {
     }
 }
 
+private enum ThumbnailContent {
+    case still(CGImage)
+    case animated(URL)
+}
+
 private struct CaptureThumbnailView: View {
-    let image: CGImage
+    let content: ThumbnailContent
+    let hint: String
     let onClick: () -> Void
     let onClose: () -> Void
     let onHover: (Bool) -> Void
@@ -67,14 +85,12 @@ private struct CaptureThumbnailView: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            Image(decorative: image, scale: 1)
-                .resizable()
-                .scaledToFill()
+            picture
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .clipped()
                 .overlay(alignment: .bottom) {
                     if hovering {
-                        Text("Click to annotate")
+                        Text(hint)
                             .font(.caption.weight(.semibold))
                             .padding(.horizontal, 8)
                             .padding(.vertical, 4)
@@ -101,6 +117,19 @@ private struct CaptureThumbnailView: View {
         .onHover { inside in
             hovering = inside
             onHover(inside)
+        }
+    }
+
+    @ViewBuilder
+    private var picture: some View {
+        switch content {
+        case .still(let image):
+            Image(decorative: image, scale: 1)
+                .resizable()
+                .scaledToFill()
+        case .animated(let url):
+            // The panel has the GIF's proportions, so fitting it fills it.
+            AnimatedImage(url: url)
         }
     }
 }

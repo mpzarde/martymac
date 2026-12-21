@@ -1,6 +1,7 @@
 import AppKit
 import CryptoKit
 import ImageIO
+import UniformTypeIdentifiers
 
 enum ImageUtil {
     /// PNG data that remembers the point size (DPI), so Retina images paste at the right size.
@@ -18,6 +19,35 @@ enum ImageUtil {
         if let rep = NSBitmapImageRep(data: pngData), let tiff = rep.tiffRepresentation {
             pasteboard.setData(tiff, forType: .tiff)
         }
+    }
+
+    /// Puts a GIF on the pasteboard as a file, the way Finder copies one: most
+    /// apps (Slack, Messages, Mail, browsers) only keep a pasted GIF animated when
+    /// it comes as a file. The GIF data goes along for apps that take image data.
+    /// The file is a copy named `name`.gif, since apps show or upload it by name.
+    static func writeGIFToPasteboard(_ url: URL, name: String) {
+        // Only the latest copy is needed: whatever was on the pasteboard before is gone.
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("MartyMac Pasteboard", isDirectory: true)
+        try? FileManager.default.removeItem(at: folder)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let copy = folder.appendingPathComponent(name).appendingPathExtension("gif")
+        let fileURL = (try? FileManager.default.copyItem(at: url, to: copy)) != nil ? copy : url
+
+        let item = NSPasteboardItem()
+        item.setString(fileURL.absoluteString, forType: .fileURL)
+        if let data = try? Data(contentsOf: url) {
+            item.setData(data, forType: NSPasteboard.PasteboardType(UTType.gif.identifier))
+        }
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.writeObjects([item])
+    }
+
+    /// "Screenshot 2026-12-11 at 14.03.22", like macOS names screenshots.
+    static func fileName(kind: String, date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
+        return "\(kind) \(formatter.string(from: date))"
     }
 
     static func load(_ url: URL) -> (image: CGImage, pointSize: CGSize)? {

@@ -9,12 +9,14 @@ struct CaptureResult {
 }
 
 /// The one capture action: hover picks a window, dragging picks a region, on a
-/// frozen image of the screen under the pointer (see FrozenCapture).
+/// frozen image of the screen under the pointer (see FrozenCapture). The record
+/// key turns it into a GIF recording of what's picked.
 final class ScreenCapture {
     private var isRunning = false
 
+    /// A screenshot, or what to record as a GIF; nil if cancelled or it failed.
     @MainActor
-    func run() async -> CaptureResult? {
+    func run() async -> FrozenCapture.Outcome? {
         guard !isRunning else { return nil }
         isRunning = true
         defer { isRunning = false }
@@ -24,7 +26,11 @@ final class ScreenCapture {
 
         do {
             let result = try await FrozenCapture.run()
-            Log.info("capture: \(result == nil ? "cancelled" : "done")")
+            switch result {
+            case nil: Log.info("capture: cancelled")
+            case .image: Log.info("capture: done")
+            case .recording: Log.info("capture: recording picked")
+            }
             return result
         } catch {
             // Almost always Screen Recording not being in effect for MartyMac.

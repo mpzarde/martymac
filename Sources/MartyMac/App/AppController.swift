@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 
 /// Owns the long-lived pieces and wires hotkeys, capture, history and editor together.
 @MainActor
@@ -10,6 +11,7 @@ final class AppController {
 
     let store = HistoryStore()
     let hotKeys = HotKeySettings()
+    let recording = RecordingController()
     private(set) lazy var monitor = ClipboardMonitor(store: store)
     private let screenCapture = ScreenCapture()
     private let thumbnail = CaptureThumbnailController()
@@ -21,13 +23,15 @@ final class AppController {
     }
 
     func start() {
-        UserDefaults.standard.register(defaults: [Self.retentionKey: Self.defaultRetentionDays])
+        UserDefaults.standard.register(defaults: [Self.retentionKey: Self.defaultRetentionDays,
+                                                  RecordingController.maxSecondsKey: RecordingController.defaultMaxSeconds])
         Permissions.shared.refresh()
         store.load()
         store.prune(days: retentionDays)
         monitor.start()
 
         hotKeys.onChange = { [weak self] in self?.registerHotKeys() }
+        recording.onFinish = { [weak self] recording, label in self?.storeRecording(recording, label: label) }
         registerHotKeys()
 
         pruneTimer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { _ in
@@ -52,6 +56,7 @@ final class AppController {
             if !ok { conflicts.insert(action) }
         }
         hotKeys.conflicts = conflicts
+        recording.reregisterKeys()
     }
 
     func suspendHotKeys() {
@@ -73,11 +78,42 @@ final class AppController {
         if panel.isVisible { panel.hide() } else { panel.show() }
     }
 
+    /// Opens the history (with the newest item, e.g. a recording just made, selected).
+    func showHistory() {
+        let panel = historyPanel ?? makeHistoryPanel()
+        historyPanel = panel
+        if !panel.isVisible { panel.show() }
+    }
+
     private func makeHistoryPanel() -> HistoryPanelController {
         let controller = HistoryPanelController(store: store)
         controller.onPaste = { [weak self] item in self?.paste(item) }
         controller.onEdit = { [weak self] item in self?.openEditor(for: item) }
+        controller.onSave = { [weak self] item in self?.save(item) }
         return controller
+    }
+
+    /// Saves an image item as a PNG, or a recording as a GIF, where the user picks.
+    func save(_ item: ClipItem) {
+        guard item.kind == .image, let url = store.imageURL(for: item) else {
+            NSSound.beep()
+            return
+        }
+        let type: UTType = item.isAnimated ? .gif : .png
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [type]
+        panel.nameFieldStringValue = ImageUtil.fileName(kind: item.kindName, date: item.date)
+        panel.directoryURL = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first
+        NSApp.activate()
+        guard panel.runModal() == .OK, let destination = panel.url else { return }
+        do {
+            if FileManager.default.fileExists(atPath: destination.path) {
+                try FileManager.default.removeItem(at: destination)
+            }
+            try FileManager.default.copyItem(at: url, to: destination)
+        } catch {
+            NSAlert(error: error).runModal()
+        }
     }
 
     /// Puts the item on the clipboard and, if Accessibility is granted, pastes it
@@ -93,30 +129,60 @@ final class AppController {
     // MARK: Capture
 
     func capture() {
+        // The capture shortcut while recording: stop, rather than freeze the screen.
+        if recording.isRecording {
+            recording.stop()
+            return
+        }
         Task { @MainActor in
-            guard let result = await screenCapture.run() else { return }
-            ImageUtil.writeToPasteboard(pngData: result.pngData)
-            monitor.ignoreCurrentChange()
-            guard let item = store.addImage(data: result.pngData, source: result.label, captured: true) else {
-                Log.info("capture: image could not be added to the history")
-                return
+            switch await screenCapture.run() {
+            case nil: return
+            case .image(let result): storeCapture(result)
+            case .recording(let target): await recording.start(target, stopKey: hotKeys.recordKey)
             }
-            Log.info("capture: added to history (\(result.cgImage.width)×\(result.cgImage.height))")
-            thumbnail.show(image: result.cgImage) { [weak self] in
-                self?.openEditor(for: item)
-            }
+        }
+    }
+
+    private func storeCapture(_ result: CaptureResult) {
+        ImageUtil.writeToPasteboard(pngData: result.pngData)
+        monitor.ignoreCurrentChange()
+        guard let item = store.addImage(data: result.pngData, source: result.label, captured: true) else {
+            Log.info("capture: image could not be added to the history")
+            return
+        }
+        Log.info("capture: added to history (\(result.cgImage.width)×\(result.cgImage.height))")
+        thumbnail.show(image: result.cgImage) { [weak self] in
+            self?.openEditor(for: item)
+        }
+    }
+
+    /// A finished recording goes on the clipboard and into the history, like a screenshot.
+    private func storeRecording(_ recording: ScreenRecorder.Recording, label: String) {
+        guard let item = store.addRecording(at: recording.url, width: recording.width, height: recording.height,
+                                            source: label),
+              let url = store.imageURL(for: item) else {
+            Log.info("recording: could not be added to the history")
+            NSSound.beep()
+            return
+        }
+        store.copyToPasteboard(item)
+        monitor.ignoreCurrentChange()
+        thumbnail.show(animated: url, size: CGSize(width: recording.width, height: recording.height)) { [weak self] in
+            self?.showHistory()
         }
     }
 
     // MARK: Editor
 
     func openEditor(for item: ClipItem) {
-        guard item.kind == .image, let url = store.imageURL(for: item), let loaded = ImageUtil.load(url) else {
+        // Animated GIFs can't be edited (yet).
+        guard item.kind == .image, !item.isAnimated, let url = store.imageURL(for: item),
+              let loaded = ImageUtil.load(url) else {
             NSSound.beep()
             return
         }
         EditorWindowController.open(image: loaded.image, pointSize: loaded.pointSize,
-                                    kind: item.isCapture ? "Screenshot" : "Image",
+                                    kind: item.kindName,
                                     date: item.date) { [weak self] rendered, pointSize in
             self?.storeEdited(rendered, pointSize: pointSize)
         }
