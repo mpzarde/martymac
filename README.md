@@ -90,7 +90,9 @@ The GIF goes to the clipboard as a file, so it stays animated when pasted into S
 
 ### Settings
 
-<img src="docs/images/settings.png" width="420" alt="MartyMac Settings: history, shortcuts, permissions and Open at Login">
+<img src="docs/images/settings.png" width="420" alt="MartyMac Settings, Capture tab: the Capture and full-screen shortcuts, and for GIF recordings the record shortcut, the countdown and how long a recording can be">
+
+<img src="docs/images/settings-general.png" width="300" alt="Settings, General tab: Screen Recording and Accessibility permissions, and Open at Login"> <img src="docs/images/settings-clipboard.png" width="300" alt="Settings, Clipboard tab: the history shortcut, how long to keep items, and Clear History">
 
 Three tabs:
 
