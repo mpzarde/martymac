@@ -2,7 +2,7 @@
 
 A small native menu bar app for macOS that keeps a clipboard history, takes screenshots and annotates images. There's no Dock icon, no onboarding and no cloud.
 
-**[Download MartyMac 1.1](https://github.com/mpzarde/martymac/releases/tag/v1.1)** · macOS 15 Sequoia or later · Apple silicon and Intel · signed with a Developer ID and notarized by Apple
+**[Download MartyMac 1.2](https://github.com/mpzarde/martymac/releases/tag/v1.2)** · macOS 15 Sequoia or later · Apple silicon and Intel · signed with a Developer ID and notarized by Apple
 
 ![The clipboard history panel, showing a screenshot of a Safari window](docs/images/clipboard-history.png)
 
@@ -15,7 +15,7 @@ A small native menu bar app for macOS that keeps a clipboard history, takes scre
 
 ## Install
 
-1. Download `MartyMac-1.1.dmg` from the [1.1 release](https://github.com/mpzarde/martymac/releases/tag/v1.1).
+1. Download `MartyMac-1.2.dmg` from the [1.2 release](https://github.com/mpzarde/martymac/releases/tag/v1.2).
 2. Open it and drag **MartyMac** onto **Applications**.
 3. Open MartyMac from Applications. Its icon appears in the menu bar; there's no window.
 

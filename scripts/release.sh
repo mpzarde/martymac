@@ -138,17 +138,26 @@ echo "    sha256 $SHA"
 
 [ "$PUBLISH" = "1" ] || { echo "    (not published; run make publish to create GitHub release $TAG from this DMG)"; exit 0; }
 
-# 5. GitHub release, tagged at HEAD. Notes: RELEASE_NOTES.md if present, plus
-#    install steps and the checksum.
-NOTES="$(mktemp)"
+# 5. GitHub release, tagged at HEAD. Notes: RELEASE_NOTES.md if present, with
+#    install steps and the checksum added before its "## Uninstall" section (or
+#    at the end, if it has none).
+INSTALL="$(mktemp)"
 {
-  [ -f "$ROOT/RELEASE_NOTES.md" ] && { cat "$ROOT/RELEASE_NOTES.md"; echo; }
   echo "## Install"
   echo
   echo "Open \`$(basename "$DMG")\` and drag **$NAME** onto **Applications**. It's signed with a Developer ID and notarized by Apple. Requires macOS 15 Sequoia or later, on Apple silicon or Intel."
   echo
   echo "SHA-256: \`$SHA\`"
-} > "$NOTES"
+  echo
+} > "$INSTALL"
+NOTES="$(mktemp)"
+if [ -f "$ROOT/RELEASE_NOTES.md" ] && grep -q '^## Uninstall' "$ROOT/RELEASE_NOTES.md"; then
+  awk -v install="$INSTALL" '/^## Uninstall/ && !done { while ((getline line < install) > 0) print line; done = 1 } { print }' \
+    "$ROOT/RELEASE_NOTES.md" > "$NOTES"
+else
+  { [ -f "$ROOT/RELEASE_NOTES.md" ] && { cat "$ROOT/RELEASE_NOTES.md"; echo; }; cat "$INSTALL"; } > "$NOTES"
+fi
+rm -f "$INSTALL"
 echo "==> Publishing GitHub release $TAG"
 gh release create "$TAG" "$DMG" --target "$(git rev-parse HEAD)" --title "$NAME $VERSION" --notes-file "$NOTES"
 rm -f "$NOTES"
