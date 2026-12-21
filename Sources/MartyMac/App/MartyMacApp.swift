@@ -43,7 +43,9 @@ struct MenuContent: View {
     var body: some View {
         Button("Clipboard History") { AppController.shared.toggleHistory() }
             .globalShortcut(hotKeys.bindings[.history])
-        if recording.isRecording {
+        if recording.phase == .countingDown {
+            Button("Cancel Recording") { recording.discard() }
+        } else if recording.isRecording {
             Button("Stop Recording") { recording.stop() }
                 .globalShortcut(hotKeys.recordKey)
         } else {

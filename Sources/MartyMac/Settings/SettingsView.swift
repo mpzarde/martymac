@@ -7,6 +7,7 @@ struct SettingsView: View {
 
     @AppStorage(AppController.retentionKey) private var retentionDays = AppController.defaultRetentionDays
     @AppStorage(RecordingController.maxSecondsKey) private var maxRecordingSeconds = RecordingController.defaultMaxSeconds
+    @AppStorage(RecordingController.countdownKey) private var countdown = true
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @ObservedObject private var permissions = Permissions.shared
     @State private var confirmClear = false
@@ -55,6 +56,10 @@ struct SettingsView: View {
             }
 
             Section("GIF recordings") {
+                Toggle(isOn: $countdown) {
+                    Text("Count down before recording")
+                    Text("3, 2, 1 before it starts; the record key starts at once")
+                }
                 Picker("Stop recording after", selection: $maxRecordingSeconds) {
                     ForEach(RecordingController.maxSecondsChoices, id: \.self) { seconds in
                         Text("\(seconds) seconds").tag(seconds)

@@ -47,17 +47,19 @@ Both can be changed in **Settings**.
 * **Scroll** (or Tab, ↑ ↓) steps back through the windows under the pointer and brings each to the front, so a window hidden behind another can still be picked.
 * **Drag** takes a region instead, including a window you've brought forward.
 * **F** selects the whole screen; click, Return or F again takes it. The key can be changed in Settings.
-* **⌘G** records a GIF instead: the outline turns red, then click, drag, Return or ⌘G again starts recording what's selected. See [Recording a GIF](#recording-a-gif).
+* **⌘G** records a GIF of what's selected instead. To record a region, press ⌘G while dragging, before letting go. See [Recording a GIF](#recording-a-gif).
 * **Esc** or a right-click cancels.
 
 A thumbnail then appears in the bottom-right corner for about 6 seconds. The image is already on the clipboard. Click the thumbnail to annotate it, or ignore it.
 
 #### Recording a GIF
 
-While picking, press **⌘G**, then click a window, drag a region, or press Return or ⌘G again for what's selected. A window is recorded on its own, even where other windows cover it; a region or the whole screen is recorded as it is on screen, pointer included. A red outline marks what's being recorded, with a bar showing the seconds left.
+While picking, press **⌘G** to record the highlighted window (or the whole screen, with no window under the pointer or after **F**). For a region, drag it and press ⌘G before letting go; the outline turns red, and recording starts when you release. A window is recorded on its own, even where other windows cover it; a region or the whole screen is recorded as it is on screen, pointer included.
+
+A red outline marks what's being recorded. A 3-2-1 countdown comes first, so you can get ready (⌘G skips it; Settings can turn it off), then a bar shows the seconds left.
 
 * **⌘G** again (in any app), **Stop**, or ⇧⌘2 stops and keeps the GIF. Recording stops by itself after 10 seconds; Settings can make that 5, 15 or 30.
-* **Esc** or the ✕ throws the recording away.
+* **Esc** or the ✕ throws the recording away, or cancels it during the countdown.
 
 The GIF goes to the clipboard as a file, so it stays animated when pasted into Slack, Messages, Mail or a browser, and into the history. Click its thumbnail to see it there. GIFs are recorded at one pixel per point (at most 1,280 pixels wide or tall) and up to 15 frames per second, only when something changes. ⌘G can be changed in Settings.
 
@@ -92,7 +94,7 @@ The GIF goes to the clipboard as a file, so it stays animated when pasted into S
 
 * Keep items for 1, 3, 7 (default), 14, 30 or 90 days, or forever. Pinned items are always kept. **Clear History…** removes everything that isn't pinned.
 * The shortcuts: Clipboard history, Capture, and the full-screen and record keys used while capturing.
-* How long GIF recordings can be: 5, 10 (default), 15 or 30 seconds.
+* GIF recordings: the 3-2-1 countdown (on by default), and how long they can be: 5, 10 (default), 15 or 30 seconds.
 * Open at Login.
 * Permissions (Screen Recording, Accessibility), all in one place. Changes made in System Settings show up straight away.
 

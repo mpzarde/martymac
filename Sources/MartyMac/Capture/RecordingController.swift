@@ -2,24 +2,39 @@ import AppKit
 import Carbon.HIToolbox
 import SwiftUI
 
-/// One GIF recording at a time: starts it, shows the indicator, and stops it on
-/// the record shortcut, the Stop button or the time limit (Esc throws it away).
+/// One GIF recording at a time. After an optional 3-2-1 countdown it records
+/// until the record shortcut, Stop, the capture shortcut or the time limit; Esc
+/// (or ✕) throws it away. During the countdown the record shortcut starts at once.
 @MainActor
 final class RecordingController: ObservableObject {
-    @Published private(set) var isRecording = false
+    enum Phase {
+        case idle, countingDown, recording, stopping
+    }
+
+    @Published private(set) var phase = Phase.idle
+    /// True from the countdown until the GIF is finished.
+    var isRecording: Bool { phase != .idle }
 
     static let maxSecondsKey = "recording.maxSeconds"
     static let defaultMaxSeconds = 10
     static let maxSecondsChoices = [5, 10, 15, 30]
+    static let countdownKey = "recording.countdown"
+    static let countdownSeconds = 3
 
     /// Called with the finished GIF and what was recorded ("Finder", "Region"…).
     var onFinish: ((ScreenRecorder.Recording, String) -> Void)?
 
+    private var target: RecordingTarget?
     private var recorder: ScreenRecorder?
-    private var label = ""
-    private var indicator: RecordingIndicator?
+    private var outline: RecordingOutline?
+    private var countdown: CountdownPanel?
+    private var bar: RecordingBarPanel?
     private var limitTimer: Timer?
-    private var stopping = false
+    private var skipCountdown = false
+    private var stopKey: HotKey?
+    /// Bumped by every start, so a countdown left from a cancelled recording
+    /// can't carry on into a new one.
+    private var session = 0
 
     /// Hotkey ids while recording, apart from HotKeyAction's.
     private static let stopKeyID: UInt32 = 20
@@ -30,8 +45,46 @@ final class RecordingController: ObservableObject {
         return value > 0 ? value : Self.defaultMaxSeconds
     }
 
+    var countsDown: Bool {
+        UserDefaults.standard.object(forKey: Self.countdownKey) as? Bool ?? true
+    }
+
     func start(_ target: RecordingTarget, stopKey: HotKey?) async {
-        guard !isRecording else { return }
+        guard phase == .idle else { return }
+        session += 1
+        let session = self.session
+        self.target = target
+        self.stopKey = stopKey
+        skipCountdown = false
+        phase = .countingDown
+        registerKeys()
+        outline = RecordingOutline(frame: target.screenFrame)
+
+        if countsDown {
+            let panel = CountdownPanel(frame: target.screenFrame)
+            countdown = panel
+            for number in stride(from: Self.countdownSeconds, to: 0, by: -1) {
+                panel.show(number)
+                let deadline = Date().addingTimeInterval(1)
+                while Date() < deadline, isCurrent(session), !skipCountdown {
+                    try? await Task.sleep(for: .milliseconds(50))
+                }
+                if !isCurrent(session) || skipCountdown { break }
+            }
+            panel.close()
+            if isCurrent(session) { countdown = nil }
+        }
+        // Cancelled during the countdown.
+        guard isCurrent(session) else { return }
+        await beginRecording(target, session: session)
+    }
+
+    /// Still counting down for this recording (not cancelled).
+    private func isCurrent(_ session: Int) -> Bool {
+        session == self.session && phase == .countingDown
+    }
+
+    private func beginRecording(_ target: RecordingTarget, session: Int) async {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("MartyMac-\(UUID().uuidString).gif")
         let recorder = ScreenRecorder(url: url)
@@ -41,66 +94,87 @@ final class RecordingController: ObservableObject {
         } catch {
             Log.info("recording could not start: \(error)")
             await recorder.discard()
+            end()
             Permissions.shared.explainFailure(.screenRecording)
             return
         }
+        // Esc while the stream was starting.
+        guard isCurrent(session) else {
+            await recorder.discard()
+            return
+        }
         self.recorder = recorder
-        label = target.label
-        isRecording = true
-        stopping = false
+        phase = .recording
 
         let seconds = maxSeconds
-        indicator = RecordingIndicator(frame: target.screenFrame, seconds: seconds, stopKey: stopKey,
-                                       onStop: { [weak self] in self?.stop() },
-                                       onDiscard: { [weak self] in self?.discard() })
+        bar = RecordingBarPanel(around: target.screenFrame, seconds: seconds, stopKey: stopKey,
+                                onStop: { [weak self] in self?.stop() },
+                                onDiscard: { [weak self] in self?.discard() })
         limitTimer = Timer.scheduledTimer(withTimeInterval: TimeInterval(seconds), repeats: false) { _ in
             MainActor.assumeIsolated { AppController.shared.recording.stop() }
         }
-        registerKeys(stopKey: stopKey)
         Log.info("recording: started \(target.label), up to \(seconds) s")
     }
 
-    /// Finishes the GIF and hands it on.
+    /// The record shortcut, Stop or the capture shortcut: during the countdown,
+    /// start now; while recording, finish the GIF and hand it on.
     func stop() {
-        guard isRecording, !stopping, let recorder else { return }
-        stopping = true
-        Task { @MainActor in
-            let recording = await recorder.finish()
-            end()
-            if let recording { onFinish?(recording, label) } else { NSSound.beep() }
+        switch phase {
+        case .countingDown:
+            skipCountdown = true
+        case .recording:
+            guard let recorder, let label = target?.label else { return }
+            phase = .stopping
+            Task { @MainActor in
+                let recording = await recorder.finish()
+                end()
+                if let recording { onFinish?(recording, label) } else { NSSound.beep() }
+            }
+        case .idle, .stopping:
+            break
         }
     }
 
-    /// Stops without keeping anything.
+    /// Esc or ✕: stops without keeping anything.
     func discard() {
-        guard isRecording, !stopping, let recorder else { return }
-        stopping = true
-        Task { @MainActor in
-            await recorder.discard()
+        switch phase {
+        case .countingDown:
+            // The countdown (or the stream starting) notices and gives up.
             end()
-            Log.info("recording: discarded")
+            Log.info("recording: cancelled during the countdown")
+        case .recording:
+            guard let recorder else { return }
+            phase = .stopping
+            Task { @MainActor in
+                await recorder.discard()
+                end()
+                Log.info("recording: discarded")
+            }
+        case .idle, .stopping:
+            break
         }
     }
 
     private func end() {
         limitTimer?.invalidate()
         limitTimer = nil
-        indicator?.close()
-        indicator = nil
+        countdown?.close()
+        countdown = nil
+        outline?.close()
+        outline = nil
+        bar?.close()
+        bar = nil
         recorder = nil
-        isRecording = false
-        stopping = false
+        target = nil
+        phase = .idle
         unregisterKeys()
     }
 
     // MARK: Keys
 
-    private var stopKey: HotKey?
-
-    /// The record shortcut stops and Esc discards, whichever app is in front.
-    /// They're only taken while recording.
-    private func registerKeys(stopKey: HotKey?) {
-        self.stopKey = stopKey
+    /// The record shortcut and Esc work whichever app is in front, but are only
+    /// taken from the time recording starts (countdown included) until it ends.
+    private func registerKeys() {
         reregisterKeys()
     }
 
@@ -125,44 +199,105 @@ final class RecordingController: ObservableObject {
     }
 }
 
-/// A red outline around what's being recorded and a small bar with the time,
-/// Stop and Discard. MartyMac's own windows are left out of recordings.
+// MARK: - On screen
+// MartyMac's own windows are left out of recordings, so none of these show in the GIF.
+
+private func screenContaining(_ frame: CGRect) -> NSScreen? {
+    NSScreen.screens.first { $0.frame.intersects(frame) } ?? NSScreen.main
+}
+
+/// A red outline around what's being (or about to be) recorded.
 @MainActor
-private final class RecordingIndicator {
-    private let outline: NSPanel
-    private let bar: FloatingPanel
+private final class RecordingOutline {
+    private let panel: FloatingPanel
 
-    init(frame: CGRect, seconds: Int, stopKey: HotKey?, onStop: @escaping () -> Void,
-         onDiscard: @escaping () -> Void) {
-        let screen = NSScreen.screens.first { $0.frame.intersects(frame) } ?? NSScreen.main
-        let bounds = screen?.frame ?? frame
-
+    init(frame: CGRect) {
+        let bounds = screenContaining(frame)?.frame ?? frame
         let ring = frame.insetBy(dx: -3, dy: -3).intersection(bounds)
-        outline = FloatingPanel.make(size: ring.size)
-        outline.setFrame(ring, display: false)
-        outline.ignoresMouseEvents = true
-        outline.hasShadow = false
-        outline.level = .statusBar
-        outline.contentView = NSHostingView(rootView: Rectangle()
+        panel = FloatingPanel.make(size: ring.size)
+        panel.setFrame(ring, display: false)
+        panel.ignoresMouseEvents = true
+        panel.hasShadow = false
+        panel.level = .statusBar
+        panel.contentView = NSHostingView(rootView: Rectangle()
             .strokeBorder(Color.red, lineWidth: 2)
             .frame(maxWidth: .infinity, maxHeight: .infinity))
-        outline.orderFrontRegardless()
+        panel.orderFrontRegardless()
+    }
 
+    func close() { panel.orderOut(nil) }
+}
+
+/// The big 3, 2, 1 in the middle of what's about to be recorded.
+@MainActor
+private final class CountdownPanel {
+    private let panel: FloatingPanel
+    private let model = CountdownModel()
+
+    init(frame: CGRect) {
+        let size = CGSize(width: 140, height: 140)
+        let visible = screenContaining(frame)?.visibleFrame ?? frame
+        let center = CGPoint(x: min(max(frame.midX, visible.minX + size.width / 2), visible.maxX - size.width / 2),
+                             y: min(max(frame.midY, visible.minY + size.height / 2), visible.maxY - size.height / 2))
+        panel = FloatingPanel.make(size: size)
+        panel.setFrameOrigin(CGPoint(x: center.x - size.width / 2, y: center.y - size.height / 2))
+        panel.ignoresMouseEvents = true
+        panel.hasShadow = false
+        panel.level = .statusBar
+        panel.contentView = NSHostingView(rootView: CountdownView(model: model))
+    }
+
+    func show(_ number: Int) {
+        model.number = number
+        panel.orderFrontRegardless()
+    }
+
+    func close() { panel.orderOut(nil) }
+}
+
+@MainActor
+private final class CountdownModel: ObservableObject {
+    @Published var number = 3
+}
+
+private struct CountdownView: View {
+    @ObservedObject var model: CountdownModel
+
+    var body: some View {
+        Text("\(model.number)")
+            .font(.system(size: 72, weight: .semibold, design: .rounded))
+            .monospacedDigit()
+            .contentTransition(.numericText(countsDown: true))
+            .animation(.snappy, value: model.number)
+            .frame(width: 120, height: 120)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 28))
+            .overlay(RoundedRectangle(cornerRadius: 28).stroke(.white.opacity(0.15)))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// A small bar by the recording with the time left, Stop and Discard.
+@MainActor
+private final class RecordingBarPanel {
+    private let panel: FloatingPanel
+
+    init(around frame: CGRect, seconds: Int, stopKey: HotKey?, onStop: @escaping () -> Void,
+         onDiscard: @escaping () -> Void) {
+        let screen = screenContaining(frame)
         let content = RecordingBar(start: Date(), seconds: seconds, stopKey: stopKey,
                                    onStop: onStop, onDiscard: onDiscard)
         let hosting = FirstMouseHostingView(rootView: content)
         let size = hosting.fittingSize
-        bar = FloatingPanel.make(size: size)
-        bar.becomesKeyOnlyIfNeeded = true
-        bar.level = .statusBar
-        bar.contentView = hosting
-        bar.setFrameOrigin(Self.barOrigin(size: size, around: frame,
-                                          in: screen?.visibleFrame ?? bounds))
-        bar.orderFrontRegardless()
+        panel = FloatingPanel.make(size: size)
+        panel.becomesKeyOnlyIfNeeded = true
+        panel.level = .statusBar
+        panel.contentView = hosting
+        panel.setFrameOrigin(Self.origin(size: size, around: frame, in: screen?.visibleFrame ?? frame))
+        panel.orderFrontRegardless()
     }
 
     /// Centered under the recording, else above it, else just inside its bottom edge.
-    private static func barOrigin(size: CGSize, around frame: CGRect, in visible: CGRect) -> CGPoint {
+    private static func origin(size: CGSize, around frame: CGRect, in visible: CGRect) -> CGPoint {
         let gap: CGFloat = 10
         var y = frame.minY - gap - size.height
         if y < visible.minY {
@@ -173,10 +308,7 @@ private final class RecordingIndicator {
         return CGPoint(x: x, y: y)
     }
 
-    func close() {
-        outline.orderOut(nil)
-        bar.orderOut(nil)
-    }
+    func close() { panel.orderOut(nil) }
 }
 
 private struct RecordingBar: View {

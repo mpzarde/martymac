@@ -79,7 +79,7 @@ enum OverlayChoice {
 /// pointer, raising each over the ones covering it. A key (F unless changed in
 /// Settings) selects the whole screen. Click or Return takes the selection. A click without dragging takes
 /// the highlighted window, or the whole screen when no window is under the cursor. The record key (⌘G
-/// unless changed) switches to recording a GIF of the selection instead; pressed again, it starts.
+/// unless changed) records a GIF of the selection instead; pressed during a drag, of the region dragged.
 @MainActor
 enum FrozenCapture {
     enum Failure: Error { case noScreen, noDisplay, snapshot(Error) }
@@ -324,7 +324,7 @@ final class CaptureOverlayController {
         // Back to the app the user was in, so focus and paste go where they expect.
         previousApp?.activate()
         previousApp = nil
-        continuation?.resume(returning: choice.map { Picked(choice: $0, windows: view.windows, record: view.recordArmed) })
+        continuation?.resume(returning: choice.map { Picked(choice: $0, windows: view.windows, record: view.record) })
         continuation = nil
     }
 }
@@ -339,10 +339,10 @@ final class CaptureOverlayView: NSView {
     /// again, takes it.
     private let fullScreenKey: HotKey?
     private var fullScreen = false
-    /// Switches to recording a GIF of what's picked next; pressed again, records
-    /// what's selected now.
+    /// Records a GIF of what's selected; pressed while dragging, of the region
+    /// once the mouse is released.
     private let recordKey: HotKey?
-    private(set) var recordArmed = false
+    private(set) var record = false
     /// What scrolling steps through at the current spot, front first; never empty.
     private var steps: [CaptureStep] = [CaptureStep(window: nil, raised: false)]
     private var depth = 0
@@ -494,6 +494,7 @@ final class CaptureOverlayView: NSView {
             dragRect = nil
             // A drag that collapsed back to a sliver: back to picking.
             guard region.width >= 2, region.height >= 2 else {
+                record = false
                 needsDisplay = true
                 return
             }
@@ -516,16 +517,17 @@ final class CaptureOverlayView: NSView {
     }
 
     override func keyDown(with event: NSEvent) {
-        guard dragStart == nil else { return }
         if let recordKey, recordKey.matches(event) {
-            if recordArmed {
+            record = true
+            if dragStart == nil {
                 takeSelection()
             } else {
-                recordArmed = true
+                // Mid-drag: recording starts when the mouse is released.
                 needsDisplay = true
             }
             return
         }
+        guard dragStart == nil else { return }
         if let fullScreenKey, fullScreenKey.matches(event) {
             if fullScreen {
                 takeSelection()
@@ -574,7 +576,7 @@ final class CaptureOverlayView: NSView {
 
         let border = NSBezierPath(rect: selection.insetBy(dx: 1, dy: 1))
         border.lineWidth = 2
-        (recordArmed ? NSColor.systemRed : NSColor.controlAccentColor).setStroke()
+        (record ? NSColor.systemRed : NSColor.controlAccentColor).setStroke()
         border.stroke()
 
         drawSizeLabel(for: selection)
@@ -587,11 +589,11 @@ final class CaptureOverlayView: NSView {
         if picking, let index = current.window, windows[index].image != nil { size = windows[index].frame.size }
         var text = "\(Int((size.width * pixelScale).rounded())) × \(Int((size.height * pixelScale).rounded()))"
         if picking, let index = current.window { text = "\(windows[index].app)   " + text }
-        let verb = recordArmed ? "record" : "take"
         if fullScreen && dragRect == nil {
-            text += "   Full screen: click or ↩ to \(verb) it"
-        } else if recordArmed && dragRect == nil {
-            text += "   Record a GIF: click, drag, or \(recordKey?.display ?? "↩") to start"
+            text += "   Full screen: click or ↩ to take it"
+            if let recordKey { text += ", \(recordKey.display) to record a GIF" }
+        } else if record && dragRect != nil {
+            text += "   Release to record a GIF"
         }
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium),
