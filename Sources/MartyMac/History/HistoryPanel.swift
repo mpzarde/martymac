@@ -284,10 +284,8 @@ private struct HistoryView: View {
                 Label(item.isPinned ? "Unpin" : "Pin", systemImage: item.isPinned ? "pin.slash" : "pin")
             }
             .help(item.isPinned ? "Unpin: let it age out normally (⌘P)" : "Pin: keep it until you delete it (⌘P)")
-            if item.isAnimated {
-                Text("Animated GIFs can't be edited yet")
-                    .foregroundStyle(.tertiary)
-            } else if item.kind == .image {
+            // Animated GIFs can't be edited yet, so they get no Edit button.
+            if item.kind == .image && !item.isAnimated {
                 Button("Edit") { onEdit(item) }
                     .help("Annotate it (⌘E)")
             }
