@@ -363,8 +363,11 @@ private struct HistoryView: View {
             hint("← →", "choose")
             hint("↩", Paster.canPaste ? "paste" : "copy")
             hint("⌘P", "pin")
-            hint("⌘E", "edit image")
-            hint("⌘S", "save")
+            // Only the keys that do something for the selected item.
+            if let item = model.selected, item.kind == .image {
+                if !item.isAnimated { hint("⌘E", "edit image") }
+                hint("⌘S", "save")
+            }
             hint("⌘⌫", "delete")
             hint("⎋", "close")
             Spacer()
