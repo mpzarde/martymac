@@ -14,100 +14,25 @@ struct SettingsView: View {
 
     private let retentionChoices = [1, 3, 7, 14, 30, 90, 0]
 
+    /// The tab shown, kept between openings.
+    @AppStorage("settings.tab") private var tab = Tab.general
+
+    enum Tab: String {
+        case general, capture, clipboard
+    }
+
     var body: some View {
-        Form {
-            Section("Clipboard history") {
-                LabeledContent("Shortcut") {
-                    HotKeyRecorder(action: .history, settings: hotKeys)
-                }
-                Picker("Keep items for", selection: $retentionDays) {
-                    ForEach(retentionChoices, id: \.self) { days in
-                        Text(label(for: days)).tag(days)
-                    }
-                }
-                LabeledContent("\(store.items.count) items stored") {
-                    Button("Clear History…") { confirmClear = true }
-                        .disabled(store.items.isEmpty)
-                }
-            }
-
-            Section("Capture shortcuts") {
-                LabeledContent("Capture") {
-                    HotKeyRecorder(action: .capture, settings: hotKeys)
-                }
-                LabeledContent {
-                    // Esc, Tab and the arrow keys already do something while capturing.
-                    HotKeyRecorder(binding: hotKeys.fullScreenKey,
-                                   onSet: { if !hotKeys.setFullScreenKey($0) { NSSound.beep() } },
-                                   requiresModifier: false,
-                                   reserved: [48, 53, 123, 124, 125, 126])
-                } label: {
-                    Text("Full screen while capturing")
-                    Text("Press it while picking to select the whole screen, again to take it")
-                }
-            }
-
-            Section("GIF recordings") {
-                LabeledContent {
-                    // A global shortcut while recording, so it needs a modifier.
-                    HotKeyRecorder(binding: hotKeys.recordKey,
-                                   onSet: { if !hotKeys.setRecordKey($0) { NSSound.beep() } },
-                                   reserved: [48, 53, 123, 124, 125, 126])
-                } label: {
-                    Text("Record shortcut")
-                    Text(recordHelp)
-                }
-                Toggle(isOn: $countdown) {
-                    Text("Count down before recording")
-                    Text("Shows 3, 2, 1 before recording starts, so you can get ready. \(recordKeyName) skips it.")
-                }
-                Picker(selection: $maxRecordingSeconds) {
-                    ForEach(RecordingController.maxSecondsChoices, id: \.self) { seconds in
-                        Text("\(seconds) seconds").tag(seconds)
-                    }
-                } label: {
-                    Text("Stop recording after")
-                    Text("Recording stops by itself then, unless you've stopped it first. Esc throws a recording away.")
-                }
-            }
-
-            Section {
-                ForEach(Permission.allCases) { permission in
-                    LabeledContent {
-                        if permissions.isGranted(permission) {
-                            Label("On", systemImage: "checkmark.circle.fill")
-                                .foregroundStyle(.green)
-                        } else {
-                            Button("Turn On…") { permissions.request(permission) }
-                        }
-                    } label: {
-                        Text(permission.title)
-                        Text(permission.purpose)
-                        if !permissions.isGranted(permission) && permissions.hasAsked(permission) {
-                            HStack(spacing: 4) {
-                                Text("Already on in System Settings?")
-                                Button("Reset") { permissions.reset(permission) }
-                                    .buttonStyle(.link)
-                                    .help("Removes MartyMac's \(permission.title) entry so you can turn it on again")
-                            }
-                        }
-                    }
-                }
-            } header: {
-                Text("Permissions")
-            } footer: {
-                Text("Changes made in System Settings show up here automatically.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-
-            Section("General") {
-                Toggle("Open at Login", isOn: $launchAtLogin)
-            }
+        TabView(selection: $tab) {
+            page { generalTab }
+                .tabItem { Label("General", systemImage: "gearshape") }
+                .tag(Tab.general)
+            page { captureTab }
+                .tabItem { Label("Capture", systemImage: "camera.viewfinder") }
+                .tag(Tab.capture)
+            page { clipboardTab }
+                .tabItem { Label("Clipboard", systemImage: "doc.on.clipboard") }
+                .tag(Tab.clipboard)
         }
-        .formStyle(.grouped)
-        .frame(width: 480)
-        .fixedSize(horizontal: false, vertical: true)
         .onAppear {
             NSApp.activate()
             permissions.refresh()
@@ -121,6 +46,118 @@ struct SettingsView: View {
         }
         .confirmationDialog("Delete all clipboard history? Pinned items are kept.", isPresented: $confirmClear) {
             Button("Delete All", role: .destructive) { store.clear() }
+        }
+    }
+
+    /// One tab: a grouped form as tall as its content, so the window fits each tab.
+    private func page(@ViewBuilder _ content: () -> some View) -> some View {
+        Form { content() }
+            .formStyle(.grouped)
+            .frame(width: 480)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    // MARK: General
+
+    @ViewBuilder
+    private var generalTab: some View {
+        Section {
+            ForEach(Permission.allCases) { permission in
+                LabeledContent {
+                    if permissions.isGranted(permission) {
+                        Label("On", systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(.green)
+                    } else {
+                        Button("Turn On…") { permissions.request(permission) }
+                    }
+                } label: {
+                    Text(permission.title)
+                    Text(permission.purpose)
+                    if !permissions.isGranted(permission) && permissions.hasAsked(permission) {
+                        HStack(spacing: 4) {
+                            Text("Already on in System Settings?")
+                            Button("Reset") { permissions.reset(permission) }
+                                .buttonStyle(.link)
+                                .help("Removes MartyMac's \(permission.title) entry so you can turn it on again")
+                        }
+                    }
+                }
+            }
+        } header: {
+            Text("Permissions")
+        } footer: {
+            Text("Changes made in System Settings show up here automatically.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+
+        Section("Startup") {
+            Toggle("Open at Login", isOn: $launchAtLogin)
+        }
+    }
+
+    // MARK: Capture
+
+    @ViewBuilder
+    private var captureTab: some View {
+        Section("Screenshots") {
+            LabeledContent("Capture shortcut") {
+                HotKeyRecorder(action: .capture, settings: hotKeys)
+            }
+            LabeledContent {
+                // Esc, Tab and the arrow keys already do something while capturing.
+                HotKeyRecorder(binding: hotKeys.fullScreenKey,
+                               onSet: { if !hotKeys.setFullScreenKey($0) { NSSound.beep() } },
+                               requiresModifier: false,
+                               reserved: [48, 53, 123, 124, 125, 126])
+            } label: {
+                Text("Full screen while capturing")
+                Text("Press it while picking to select the whole screen, again to take it")
+            }
+        }
+
+        Section("GIF recordings") {
+            LabeledContent {
+                // A global shortcut while recording, so it needs a modifier.
+                HotKeyRecorder(binding: hotKeys.recordKey,
+                               onSet: { if !hotKeys.setRecordKey($0) { NSSound.beep() } },
+                               reserved: [48, 53, 123, 124, 125, 126])
+            } label: {
+                Text("Record shortcut")
+                Text(recordHelp)
+            }
+            Toggle(isOn: $countdown) {
+                Text("Count down before recording")
+                Text("Shows 3, 2, 1 before recording starts, so you can get ready. \(recordKeyName) skips it.")
+            }
+            Picker(selection: $maxRecordingSeconds) {
+                ForEach(RecordingController.maxSecondsChoices, id: \.self) { seconds in
+                    Text("\(seconds) seconds").tag(seconds)
+                }
+            } label: {
+                Text("Stop recording after")
+                Text("Recording stops by itself then, unless you've stopped it first. Esc throws a recording away.")
+            }
+        }
+    }
+
+    // MARK: Clipboard
+
+    @ViewBuilder
+    private var clipboardTab: some View {
+        Section("Clipboard history") {
+            LabeledContent("Shortcut") {
+                HotKeyRecorder(action: .history, settings: hotKeys)
+            }
+            Picker("Keep items for", selection: $retentionDays) {
+                ForEach(retentionChoices, id: \.self) { days in
+                    Text(label(for: days)).tag(days)
+                }
+            }
+            LabeledContent("\(store.items.count) items stored") {
+                Button("Clear History…") { confirmClear = true }
+                    .disabled(store.items.isEmpty)
+            }
         }
     }
 
