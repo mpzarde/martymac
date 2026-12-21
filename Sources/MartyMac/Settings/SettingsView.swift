@@ -44,26 +44,29 @@ struct SettingsView: View {
                     Text("Full screen while capturing")
                     Text("Press it while picking to select the whole screen, again to take it")
                 }
+            }
+
+            Section("GIF recordings") {
                 LabeledContent {
                     // A global shortcut while recording, so it needs a modifier.
                     HotKeyRecorder(binding: hotKeys.recordKey,
                                    onSet: { if !hotKeys.setRecordKey($0) { NSSound.beep() } },
                                    reserved: [48, 53, 123, 124, 125, 126])
                 } label: {
-                    Text("Record GIF while capturing")
-                    Text("Press it to start then to end recording an animated GIF instead of regular screen capture.")
+                    Text("Record shortcut")
+                    Text(recordHelp)
                 }
-            }
-
-            Section("GIF recordings") {
                 Toggle(isOn: $countdown) {
                     Text("Count down before recording")
-                    Text("3, 2, 1 before it starts; the record key starts at once")
+                    Text("Shows 3, 2, 1 before recording starts, so you can get ready. \(recordKeyName) skips it.")
                 }
-                Picker("Stop recording after", selection: $maxRecordingSeconds) {
+                Picker(selection: $maxRecordingSeconds) {
                     ForEach(RecordingController.maxSecondsChoices, id: \.self) { seconds in
                         Text("\(seconds) seconds").tag(seconds)
                     }
+                } label: {
+                    Text("Stop recording after")
+                    Text("Recording stops by itself then, unless you've stopped it first. Esc throws a recording away.")
                 }
             }
 
@@ -118,6 +121,17 @@ struct SettingsView: View {
         .confirmationDialog("Delete all clipboard history? Pinned items are kept.", isPresented: $confirmClear) {
             Button("Delete All", role: .destructive) { store.clear() }
         }
+    }
+
+    private var recordKeyName: String {
+        hotKeys.recordKey?.display ?? "The record shortcut"
+    }
+
+    private var recordHelp: String {
+        let capture = hotKeys.bindings[.capture].map { " (\($0.display))" } ?? ""
+        return "While capturing\(capture), press it to record the selected window or screen as an animated GIF "
+            + "instead of taking a screenshot. For a region, press it while dragging. "
+            + "Press it again, in any app, to stop."
     }
 
     private func label(for days: Int) -> String {
