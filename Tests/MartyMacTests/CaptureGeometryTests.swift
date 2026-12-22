@@ -1,5 +1,4 @@
-import CoreGraphics
-import Foundation
+import AppKit
 import Testing
 @testable import MartyMac
 
@@ -78,7 +77,7 @@ struct GeometryTests {
 
 @Suite("Which windows can be picked")
 struct PickableWindowTests {
-    private static let ownPID: pid_t = 999
+    private static let ownPID = Int(ProcessInfo.processInfo.processIdentifier)
     private static let display = CGRect(x: 0, y: 0, width: 1000, height: 800)
 
     private static func info(id: Int, pid: Int = 1, layer: Int = 0, alpha: Double = 1,
@@ -95,7 +94,7 @@ struct PickableWindowTests {
     }
 
     private func pick(_ list: [[String: Any]], display: CGRect = Self.display) -> [PickableWindow] {
-        CaptureGeometry.pickableWindows(from: list, displayBounds: display, ownPID: Self.ownPID)
+        CaptureGeometry.pickableWindows(from: list, displayBounds: display)
     }
 
     @Test func keepsOrdinaryWindowsInOrder() {
@@ -107,17 +106,34 @@ struct PickableWindowTests {
         #expect(windows.map(\.app) == ["Finder", "Microsoft Teams"])
     }
 
-    @Test func skipsMenusOwnWindowsInvisibleAndTinyOnes() {
+    @Test func keepsMartyMacsOwnWindows() {
         let bounds = CGRect(x: 10, y: 10, width: 300, height: 200)
         let windows = pick([
-            Self.info(id: 1, layer: 25, bounds: bounds),                       // menu bar, Dock…
-            Self.info(id: 2, pid: Int(Self.ownPID), bounds: bounds),           // MartyMac itself
-            Self.info(id: 3, alpha: 0, bounds: bounds),                        // invisible
-            Self.info(id: 4, bounds: CGRect(x: 10, y: 10, width: 10, height: 300)), // too small
-            Self.info(id: 5, bounds: CGRect(x: 2000, y: 10, width: 300, height: 200)), // other display
-            Self.info(id: 6, bounds: bounds),
+            Self.info(id: 1, name: "Finder", bounds: bounds),
+            Self.info(id: 2, pid: Self.ownPID, name: "MartyMac", bounds: bounds), // Settings or an editor
+            Self.info(id: 3, name: "Microsoft Teams", bounds: bounds),
         ])
-        #expect(windows.map(\.id) == [6])
+        #expect(windows.map(\.id) == [1, 2, 3])
+        #expect(windows.map(\.app) == ["Finder", "MartyMac", "Microsoft Teams"])
+    }
+
+    @Test func skipsMenusPanelsInvisibleAndTinyOnes() {
+        let bounds = CGRect(x: 10, y: 10, width: 300, height: 200)
+        let ownPanel = { (id: Int, level: NSWindow.Level) in
+            Self.info(id: id, pid: Self.ownPID, layer: level.rawValue, bounds: bounds)
+        }
+        let windows = pick([
+            Self.info(id: 1, layer: 25, bounds: bounds),                       // menu bar, Dock…
+            ownPanel(2, .floating),                                            // thumbnail, history
+            ownPanel(3, .statusBar),                                           // recording outline, countdown, bar
+            ownPanel(4, .screenSaver),                                         // capture overlay
+            Self.info(id: 5, alpha: 0, bounds: bounds),                        // invisible
+            Self.info(id: 6, bounds: CGRect(x: 10, y: 10, width: 10, height: 300)), // too small
+            Self.info(id: 7, bounds: CGRect(x: 2000, y: 10, width: 300, height: 200)), // other display
+            Self.info(id: 8, pid: Self.ownPID, bounds: bounds),                // Settings or an editor
+            Self.info(id: 9, bounds: bounds),
+        ])
+        #expect(windows.map(\.id) == [8, 9])
     }
 
     @Test func clipsToTheDisplayButKeepsTheFullFrame() {

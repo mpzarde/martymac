@@ -48,10 +48,10 @@ enum CaptureGeometry {
 
     /// Ordinary app windows from a CGWindowList listing (front to back) that
     /// show on this display, in the display's top-left point coordinates.
-    static func pickableWindows(from list: [[String: Any]], displayBounds: CGRect, ownPID: pid_t) -> [PickableWindow] {
+    /// MartyMac's Settings and editors count; its panels float above layer 0.
+    static func pickableWindows(from list: [[String: Any]], displayBounds: CGRect) -> [PickableWindow] {
         list.compactMap { info in
             guard (info[kCGWindowLayer as String] as? Int) == 0,
-                  (info[kCGWindowOwnerPID as String] as? pid_t) != ownPID,
                   (info[kCGWindowAlpha as String] as? Double ?? 1) > 0,
                   let id = info[kCGWindowNumber as String] as? CGWindowID,
                   let dict = info[kCGWindowBounds as String] as? NSDictionary,
@@ -181,7 +181,10 @@ enum FrozenCapture {
         guard let display = content.displays.first(where: { $0.displayID == displayID }) else { return nil }
         let ownPID = ProcessInfo.processInfo.processIdentifier
         let ownApps = content.applications.filter { $0.processID == ownPID }
-        let filter = SCContentFilter(display: display, excludingApplications: ownApps, exceptingWindows: [])
+        // `content` is from before the overlay and the recording panels, so this lets
+        // Settings and editors through and keeps the outline, countdown and bar out.
+        let ownWindows = content.windows.filter { $0.owningApplication?.processID == ownPID }
+        let filter = SCContentFilter(display: display, excludingApplications: ownApps, exceptingWindows: ownWindows)
         let label: String
         if case .window(let index) = choice {
             label = windows[index].app
@@ -224,20 +227,17 @@ enum FrozenCapture {
     private static func pickableWindows(on displayBounds: CGRect) -> [PickableWindow] {
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
                                                     kCGNullWindowID) as? [[String: Any]] else { return [] }
-        return CaptureGeometry.pickableWindows(from: list, displayBounds: displayBounds,
-                                               ownPID: ProcessInfo.processInfo.processIdentifier)
+        return CaptureGeometry.pickableWindows(from: list, displayBounds: displayBounds)
     }
 
-    /// The whole display as it is right now, without the pointer and without
-    /// MartyMac's own windows (such as a capture thumbnail still on screen).
+    /// The whole display as it is right now, MartyMac's own windows included,
+    /// without the pointer.
     private static func snapshot(displayID: CGDirectDisplayID, content: SCShareableContent,
                                  size: CGSize, scale: CGFloat) async throws -> CGImage {
         guard let display = content.displays.first(where: { $0.displayID == displayID }) else {
             throw Failure.noDisplay
         }
-        let ownPID = ProcessInfo.processInfo.processIdentifier
-        let ownApps = content.applications.filter { $0.processID == ownPID }
-        let filter = SCContentFilter(display: display, excludingApplications: ownApps, exceptingWindows: [])
+        let filter = SCContentFilter(display: display, excludingWindows: [])
         let config = SCStreamConfiguration()
         config.width = Int(size.width * scale)
         config.height = Int(size.height * scale)

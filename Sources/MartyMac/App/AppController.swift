@@ -134,6 +134,8 @@ final class AppController {
             recording.stop()
             return
         }
+        // Keep the last capture's thumbnail out of this one.
+        thumbnail.close()
         Task { @MainActor in
             switch await screenCapture.run() {
             case nil: return

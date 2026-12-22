@@ -200,7 +200,7 @@ final class RecordingController: ObservableObject {
 }
 
 // MARK: - On screen
-// MartyMac's own windows are left out of recordings, so none of these show in the GIF.
+// MartyMac windows opened after picking what to record are left out of it, so none of these show in the GIF.
 
 private func screenContaining(_ frame: CGRect) -> NSScreen? {
     NSScreen.screens.first { $0.frame.intersects(frame) } ?? NSScreen.main
