@@ -6,6 +6,7 @@
 # Options:
 #   UNIVERSAL=1     build Release for Apple silicon and Intel (default: this Mac's arch)
 #   TIMESTAMP=1     add a secure timestamp to the signature (notarization needs it)
+#   SIGN_KEYCHAIN=... sign with the certificate in this keychain (default: search them all)
 #   INSTALL_DIR=... where `make install` copies the app (default: /Applications)
 #   KEEP_DATA=1     `make uninstall` keeps clipboard history and settings
 
@@ -24,7 +25,8 @@ ifeq ($(UNIVERSAL),1)
 else
   ARCHS := $(shell uname -m)
 endif
-SIGN_FLAGS := $(if $(filter 1,$(TIMESTAMP)),OTHER_CODE_SIGN_FLAGS=--timestamp,)
+CODESIGN_FLAGS := $(strip $(if $(filter 1,$(TIMESTAMP)),--timestamp) $(if $(SIGN_KEYCHAIN),--keychain $(SIGN_KEYCHAIN)))
+SIGN_FLAGS := $(if $(CODESIGN_FLAGS),OTHER_CODE_SIGN_FLAGS="$(CODESIGN_FLAGS)",)
 
 XCODEBUILD = xcodebuild -project $(PROJECT) -scheme $(NAME) -derivedDataPath $(DERIVED) -quiet
 

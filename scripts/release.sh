@@ -13,7 +13,11 @@
 #   NOTARY_PROFILE    a notarytool keychain profile (default: martymac-notary),
 #                     made once with:
 #                     xcrun notarytool store-credentials <profile> --apple-id <id> --team-id <TEAMID>
-# --publish-only needs neither: only gh, and a DMG built since the app last changed.
+#   BUILD_KEYCHAIN    optional: a keychain holding both of the above, for builds
+#                     without a login session (SSH). Unlocked with the password in
+#                     BUILD_KEYCHAIN_PASSWORD_FILE and locked again afterwards.
+#                     scripts/setup-build-keychain.sh makes one.
+# --publish-only needs none of these: only gh, and a DMG built since the app last changed.
 # The version comes from MARKETING_VERSION in project.yml.
 set -euo pipefail
 
@@ -51,36 +55,72 @@ if [ "$PUBLISH" = "1" ]; then
   ! gh release view "$TAG" >/dev/null 2>&1 || fail "release $TAG already exists"
 fi
 
+KEYCHAIN=""
+NOTARY_AUTH=()
+STAGE=""
+cleanup() {
+  [ -z "$STAGE" ] || rm -rf "$STAGE"
+  [ -z "$KEYCHAIN" ] || security lock-keychain "$KEYCHAIN" || true
+}
+trap cleanup EXIT
+
+# Unlocks BUILD_KEYCHAIN, if there is one.
+unlock_build_keychain() {
+  local keychain password_file
+  keychain="${BUILD_KEYCHAIN:-$(env_value BUILD_KEYCHAIN)}"
+  [ -n "$keychain" ] || return 0
+  password_file="${BUILD_KEYCHAIN_PASSWORD_FILE:-$(env_value BUILD_KEYCHAIN_PASSWORD_FILE)}"
+  password_file="${password_file:-$HOME/.config/martymac/build-keychain.password}"
+  [[ "$keychain" != *[[:space:]]* ]] || fail "BUILD_KEYCHAIN can't contain spaces: $keychain"
+  [ -f "$keychain" ] || fail "no build keychain at $keychain: run scripts/setup-build-keychain.sh"
+  [ -r "$password_file" ] || fail "can't read the build keychain's password from $password_file"
+  security list-keychains | grep -qF "\"$keychain\"" \
+    || fail "$keychain isn't on the keychain search list (security list-keychains), so codesign can't use it"
+  # On stdin, so the password doesn't show up in the process list.
+  echo "unlock-keychain -p \"$(cat "$password_file")\" \"$keychain\"" | security -i \
+    || fail "could not unlock $keychain with the password in $password_file"
+  KEYCHAIN="$keychain"
+}
+
 # Notarizes a file and waits; shows Apple's log if it's rejected.
 notarize() {
   local file="$1" out id
   echo "==> Notarizing $(basename "$file") (usually a few minutes)"
-  out="$(xcrun notarytool submit "$file" --keychain-profile "$PROFILE" --wait 2>&1)" || true
+  out="$(xcrun notarytool submit "$file" "${NOTARY_AUTH[@]}" --wait 2>&1)" || true
   echo "$out" | sed 's/^/    /'
   if ! echo "$out" | grep -q "status: Accepted"; then
     id="$(echo "$out" | sed -n 's/^ *id: //p' | head -n 1)"
-    [ -n "$id" ] && xcrun notarytool log "$id" --keychain-profile "$PROFILE" >&2
+    [ -n "$id" ] && xcrun notarytool log "$id" "${NOTARY_AUTH[@]}" >&2
     fail "notarization of $(basename "$file") was not accepted"
   fi
 }
 
 # Builds, signs, notarizes and staples the app and the DMG.
 build_dmg() {
+  local signer
+  unlock_build_keychain
   IDENTITY="${RELEASE_IDENTITY:-$(env_value RELEASE_IDENTITY)}"
   if [ -z "$IDENTITY" ]; then
-    IDENTITY="$(security find-identity -v -p codesigning | sed -n 's/^ *[0-9]*) [0-9A-F]* "\(Developer ID Application:.*\)"$/\1/p')"
+    IDENTITY="$(security find-identity -v -p codesigning ${KEYCHAIN:+"$KEYCHAIN"} | sed -n 's/^ *[0-9]*) [0-9A-F]* "\(Developer ID Application:.*\)"$/\1/p')"
     [ "$(printf '%s\n' "$IDENTITY" | grep -c .)" = "1" ] \
       || fail "set RELEASE_IDENTITY: found $(printf '%s\n' "$IDENTITY" | grep -c .) Developer ID Application identities"
   fi
   PROFILE="${NOTARY_PROFILE:-$(env_value NOTARY_PROFILE)}"
   PROFILE="${PROFILE:-martymac-notary}"
+  NOTARY_AUTH=(--keychain-profile "$PROFILE" ${KEYCHAIN:+--keychain "$KEYCHAIN"})
+  signer="$IDENTITY"
+  if [ -n "$KEYCHAIN" ]; then
+    # By fingerprint: the login keychain may hold a certificate with the same name.
+    signer="$(security find-identity -v -p codesigning "$KEYCHAIN" | grep -F "\"$IDENTITY\"" | awk 'NR == 1 { print $2 }' || true)"
+    [ -n "$signer" ] || fail "'$IDENTITY' isn't in $KEYCHAIN"
+  fi
 
   echo "==> $NAME $VERSION, signed by: $IDENTITY, notary profile: $PROFILE"
-  xcrun notarytool history --keychain-profile "$PROFILE" >/dev/null \
+  xcrun notarytool history "${NOTARY_AUTH[@]}" >/dev/null \
     || fail "notary profile '$PROFILE' doesn't work; see the comment at the top of this script"
 
   # 1. The app: universal, hardened runtime, Developer ID.
-  CODESIGN_IDENTITY="$IDENTITY" make app UNIVERSAL=1 TIMESTAMP=1
+  CODESIGN_IDENTITY="$signer" make app UNIVERSAL=1 TIMESTAMP=1 SIGN_KEYCHAIN="$KEYCHAIN"
   codesign --verify --strict --verbose=2 "$APP"
   echo "    architectures: $(lipo -archs "$APP/Contents/MacOS/$NAME")"
 
@@ -95,13 +135,12 @@ build_dmg() {
 
   # 3. The DMG: the app and an Applications shortcut to drag it onto.
   STAGE="$(mktemp -d)"
-  trap 'rm -rf "$STAGE"' EXIT
   ditto "$APP" "$STAGE/$NAME.app"
   ln -s /Applications "$STAGE/Applications"
   rm -f "$DMG"
   echo "==> Creating $(basename "$DMG")"
   hdiutil create -quiet -volname "$NAME $VERSION" -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov "$DMG"
-  codesign --force --sign "$IDENTITY" --timestamp "$DMG"
+  codesign --force --sign "$signer" ${KEYCHAIN:+--keychain "$KEYCHAIN"} --timestamp "$DMG"
   notarize "$DMG"
   xcrun stapler staple "$DMG"
 

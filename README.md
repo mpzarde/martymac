@@ -147,6 +147,8 @@ Otherwise it signs ad-hoc. Put your team ID in `.env` too, as `DEVELOPMENT_TEAM`
 
 `make dmg` (`scripts/release.sh`) builds a universal app signed with a Developer ID, notarizes and staples it, packages it in a notarized DMG, and checks both with Gatekeeper. `make release` also creates the GitHub release `v<version>` from a clean, pushed `main`, using `RELEASE_NOTES.md` for the notes. `make publish` creates that release from the DMG already in `build/`, without building or notarizing again. It needs a Developer ID Application certificate and a `notarytool` keychain profile, both named in `.env` (see `.env.example` and the comment at the top of the script).
 
+The login keychain is locked over SSH, so a headless build Mac needs its own: run `scripts/setup-build-keychain.sh DeveloperID.p12` there once. It puts the certificate and notary credentials in a separate keychain that `make dmg` unlocks while it builds. The password is kept in a file only you can read, so anyone with access to your account on that Mac can sign as you.
+
 ## How it works
 
 * **Clipboard:** polls `NSPasteboard` every 0.4 s, since macOS has no change notification. It skips items that password managers mark as concealed or transient, and it skips Finder file copies. Duplicates move to the top instead of being stored twice. Up to 1,000 items are kept, in `~/Library/Application Support/MartyMac/` (`index.json` plus a PNG per image, or a GIF per recording).
