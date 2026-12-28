@@ -152,6 +152,30 @@ final class HistoryStoreTests {
         #expect(store.items.map(\.text) == ["b"])
     }
 
+    @Test func countLabelIsSingularForOneItem() {
+        let store = HistoryStore(directory: directory)
+        #expect(store.countLabel == "0 items")
+        store.addText("one", source: nil)
+        #expect(store.countLabel == "1 item")
+        store.addText("two", source: nil)
+        #expect(store.countLabel == "2 items")
+    }
+
+    @Test func panelCountFollowsTheTotalWhileSearching() {
+        let store = HistoryStore(directory: directory)
+        store.addText("one", source: nil)
+        let model = HistoryViewModel(store: store)
+        #expect(model.countLabel == "1 item")
+        model.query = "one"
+        #expect(model.countLabel == "1 of 1 item")
+        model.query = "zzz"
+        #expect(model.countLabel == "0 of 1 item")
+
+        store.addText("two", source: nil)
+        model.query = "one"
+        #expect(model.countLabel == "1 of 2 items")
+    }
+
     @Test func pinToggles() {
         let store = HistoryStore(directory: directory)
         store.addText("x", source: nil)

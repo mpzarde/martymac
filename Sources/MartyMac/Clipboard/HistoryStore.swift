@@ -9,6 +9,11 @@ final class HistoryStore: ObservableObject {
 
     static let maxItems = 1000
 
+    /// "1 item", "1,000 items".
+    var countLabel: String {
+        items.count == 1 ? "1 item" : "\(items.count.formatted()) items"
+    }
+
     private let directory: URL
     private let imagesDirectory: URL
     private let indexURL: URL
