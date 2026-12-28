@@ -24,11 +24,6 @@ final class HistoryViewModel: ObservableObject {
         return store.items.filter { $0.matches(trimmed) }
     }
 
-    /// "3 items", or while searching "1 of 3 items".
-    var countLabel: String {
-        query.isEmpty ? store.countLabel : "\(visibleItems.count.formatted()) of \(store.countLabel)"
-    }
-
     var selected: ClipItem? {
         let items = visibleItems
         return items.first { $0.id == selectedID } ?? items.first
@@ -374,7 +369,7 @@ private struct HistoryView: View {
             hint("⌘⌫", "delete")
             hint("⎋", "close")
             Spacer()
-            Text(model.countLabel)
+            Text(store.countLabel(matches: model.query.isEmpty ? nil : model.visibleItems.count))
         }
         .font(.caption)
         .foregroundStyle(.secondary)
