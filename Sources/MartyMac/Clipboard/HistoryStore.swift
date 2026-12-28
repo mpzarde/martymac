@@ -9,6 +9,12 @@ final class HistoryStore: ObservableObject {
 
     static let maxItems = 1000
 
+    /// "1 item", "1,000 items", or with the number of search `matches`, "1 of 3 items".
+    func countLabel(matches: Int? = nil) -> String {
+        let total = items.count == 1 ? "1 item" : "\(items.count.formatted()) items"
+        return matches.map { "\($0.formatted()) of \(total)" } ?? total
+    }
+
     private let directory: URL
     private let imagesDirectory: URL
     private let indexURL: URL

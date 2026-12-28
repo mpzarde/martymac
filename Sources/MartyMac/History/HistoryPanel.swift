@@ -369,11 +369,7 @@ private struct HistoryView: View {
             hint("⌘⌫", "delete")
             hint("⎋", "close")
             Spacer()
-            if model.query.isEmpty {
-                Text("\(store.items.count) items")
-            } else {
-                Text("\(model.visibleItems.count) of \(store.items.count) items")
-            }
+            Text(store.countLabel(matches: model.query.isEmpty ? nil : model.visibleItems.count))
         }
         .font(.caption)
         .foregroundStyle(.secondary)

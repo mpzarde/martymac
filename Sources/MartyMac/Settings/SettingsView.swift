@@ -154,7 +154,7 @@ struct SettingsView: View {
                     Text(label(for: days)).tag(days)
                 }
             }
-            LabeledContent("\(store.items.count) items stored") {
+            LabeledContent("\(store.countLabel()) stored") {
                 Button("Clear History…") { confirmClear = true }
                     .disabled(store.items.isEmpty)
             }
