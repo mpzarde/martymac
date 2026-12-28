@@ -7,6 +7,8 @@
 #   make publish  # release the DMG already in build/, without building or
 #                 # notarizing again (--publish-only)
 #
+#   scripts/release.sh --check  # only check that signing and notarizing are set up
+#
 # Needs, from the environment or .env (gitignored):
 #   RELEASE_IDENTITY  "Developer ID Application: Name (TEAMID)"; if unset, the
 #                     only Developer ID Application identity in the keychain
@@ -35,11 +37,13 @@ fail() { echo "error: $*" >&2; exit 1; }
 
 PUBLISH=0
 PUBLISH_ONLY=0
+CHECK=0
 case "${1:-}" in
   "") ;;
   --publish) PUBLISH=1 ;;
   --publish-only) PUBLISH=1; PUBLISH_ONLY=1 ;;
-  *) fail "unknown option '$1': use --publish or --publish-only" ;;
+  --check) CHECK=1 ;;
+  *) fail "unknown option '$1': use --publish, --publish-only or --check" ;;
 esac
 
 VERSION="$(sed -n 's/^ *MARKETING_VERSION: *"*\([^"]*\)"*$/\1/p' project.yml)"
@@ -60,6 +64,8 @@ NOTARY_AUTH=()
 STAGE=""
 cleanup() {
   [ -z "$STAGE" ] || rm -rf "$STAGE"
+  # A release running meanwhile still needs the keychain, and locks it itself.
+  [ "$CHECK" = "0" ] || ! pgrep -qf 'scripts/release\.sh( --publish)?$' || return 0
   [ -z "$KEYCHAIN" ] || security lock-keychain "$KEYCHAIN" || true
 }
 trap cleanup EXIT
@@ -95,9 +101,9 @@ notarize() {
   fi
 }
 
-# Builds, signs, notarizes and staples the app and the DMG.
-build_dmg() {
-  local signer
+# Finds the certificate and the notary profile, and checks that both can be used.
+prepare_signing() {
+  local out
   unlock_build_keychain
   IDENTITY="${RELEASE_IDENTITY:-$(env_value RELEASE_IDENTITY)}"
   if [ -z "$IDENTITY" ]; then
@@ -108,19 +114,24 @@ build_dmg() {
   PROFILE="${NOTARY_PROFILE:-$(env_value NOTARY_PROFILE)}"
   PROFILE="${PROFILE:-martymac-notary}"
   NOTARY_AUTH=(--keychain-profile "$PROFILE" ${KEYCHAIN:+--keychain "$KEYCHAIN"})
-  signer="$IDENTITY"
+  SIGNER="$IDENTITY"
   if [ -n "$KEYCHAIN" ]; then
     # By fingerprint: the login keychain may hold a certificate with the same name.
-    signer="$(security find-identity -v -p codesigning "$KEYCHAIN" | grep -F "\"$IDENTITY\"" | awk 'NR == 1 { print $2 }' || true)"
-    [ -n "$signer" ] || fail "'$IDENTITY' isn't in $KEYCHAIN"
+    SIGNER="$(security find-identity -v -p codesigning "$KEYCHAIN" | grep -F "\"$IDENTITY\"" | awk 'NR == 1 { print $2 }' || true)"
+    [ -n "$SIGNER" ] || fail "'$IDENTITY' isn't in $KEYCHAIN"
   fi
 
   echo "==> $NAME $VERSION, signed by: $IDENTITY, notary profile: $PROFILE"
-  xcrun notarytool history "${NOTARY_AUTH[@]}" >/dev/null \
-    || fail "notary profile '$PROFILE' doesn't work; see the comment at the top of this script"
+  out="$(xcrun notarytool history "${NOTARY_AUTH[@]}" 2>&1)" \
+    || fail "notary profile '$PROFILE' doesn't work; see the comment at the top of this script. notarytool said: $out"
+}
+
+# Builds, signs, notarizes and staples the app and the DMG.
+build_dmg() {
+  prepare_signing
 
   # 1. The app: universal, hardened runtime, Developer ID.
-  CODESIGN_IDENTITY="$signer" make app UNIVERSAL=1 TIMESTAMP=1 SIGN_KEYCHAIN="$KEYCHAIN"
+  CODESIGN_IDENTITY="$SIGNER" make app UNIVERSAL=1 TIMESTAMP=1 SIGN_KEYCHAIN="$KEYCHAIN"
   codesign --verify --strict --verbose=2 "$APP"
   echo "    architectures: $(lipo -archs "$APP/Contents/MacOS/$NAME")"
 
@@ -140,7 +151,7 @@ build_dmg() {
   rm -f "$DMG"
   echo "==> Creating $(basename "$DMG")"
   hdiutil create -quiet -volname "$NAME $VERSION" -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov "$DMG"
-  codesign --force --sign "$signer" ${KEYCHAIN:+--keychain "$KEYCHAIN"} --timestamp "$DMG"
+  codesign --force --sign "$SIGNER" ${KEYCHAIN:+--keychain "$KEYCHAIN"} --timestamp "$DMG"
   notarize "$DMG"
   xcrun stapler staple "$DMG"
 
@@ -164,6 +175,12 @@ check_existing_dmg() {
   spctl --assess --type open --context context:primary-signature "$DMG" 2>/dev/null \
     || fail "Gatekeeper rejects $(basename "$DMG")"
 }
+
+if [ "$CHECK" = "1" ]; then
+  prepare_signing
+  echo "    ready to sign and notarize"
+  exit 0
+fi
 
 if [ "$PUBLISH_ONLY" = "1" ]; then
   check_existing_dmg
