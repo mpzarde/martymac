@@ -31,10 +31,10 @@ SIGN_FLAGS := $(if $(CODESIGN_FLAGS),OTHER_CODE_SIGN_FLAGS="$(CODESIGN_FLAGS)",)
 XCODEBUILD = xcodebuild -project $(PROJECT) -scheme $(NAME) -derivedDataPath $(DERIVED) -quiet
 
 .DEFAULT_GOAL := help
-.PHONY: help project generate xcode build app install run test icons social dmg release publish uninstall clean version
+.PHONY: help project generate xcode build app install run test build-tests icons social dmg release publish uninstall clean version
 
 help: ## List the tasks
-	@awk 'BEGIN {FS = ":.*## "} /^[a-z-]+:.*## / {printf "  make %-10s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	@awk 'BEGIN {FS = ":.*## "} /^[a-z-]+:.*## / {printf "  make %-11s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 project: ## Generate MartyMac.xcodeproj from project.yml, signed per .env
 	@command -v xcodegen >/dev/null || { echo "error: xcodegen not found: brew install xcodegen" >&2; exit 1; }
@@ -72,8 +72,14 @@ run: build ## Debug build, quit any running copy and launch it
 	@sleep 0.5
 	open "$(DERIVED)/Build/Products/Debug/$(NAME).app"
 
-test: project ## Run the unit tests
+# Tests don't need a certificate, and its keychain is locked without a login session (SSH).
+test build-tests: export CODESIGN_IDENTITY := -
+
+test: project ## Run the unit tests (signed ad-hoc)
 	$(XCODEBUILD) -configuration Debug test
+
+build-tests: project ## Compile the unit tests without running them
+	$(XCODEBUILD) -configuration Debug build-for-testing
 
 icons: ## Redraw the app and menu bar icons (needs Pillow)
 	python3 scripts/make-icons.py
