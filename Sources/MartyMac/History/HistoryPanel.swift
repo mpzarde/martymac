@@ -276,7 +276,7 @@ private struct HistoryView: View {
             if item.isAnimated { GIFBadge() }
             Text(Self.dateFormatter.string(from: item.date))
             if let dimensions = item.dimensions { Text(dimensions) }
-            if let text = item.text { Text("\(text.count) characters") }
+            if let characterCount = item.characterCount { Text(characterCount) }
             Spacer()
             Button {
                 store.togglePin(item)
