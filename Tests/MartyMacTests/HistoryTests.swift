@@ -46,6 +46,20 @@ struct ClipItemTests {
         #expect(item("Café au lait").matches("cafe"))
     }
 
+    @Test func characterCountIsSingularForOneCharacter() {
+        #expect(item("").characterCount == "0 characters")
+        #expect(item("a").characterCount == "1 character")
+        #expect(item("ab").characterCount == "2 characters")
+        let long = item(String(repeating: "a", count: 1000))
+        #expect(long.characterCount == "\(1000.formatted()) characters")
+    }
+
+    @Test func imagesHaveNoCharacterCount() {
+        let image = ClipItem(id: UUID(), date: Date(), kind: .image, text: nil, imageFile: "x.png",
+                             pixelWidth: 10, pixelHeight: 10, hash: "p", source: "Finder")
+        #expect(image.characterCount == nil)
+    }
+
     @Test func olderHistoryFilesStillLoad() throws {
         let json = """
         [{"id":"\(UUID().uuidString)","date":"2026-12-01T10:00:00Z","kind":"text","text":"hi",

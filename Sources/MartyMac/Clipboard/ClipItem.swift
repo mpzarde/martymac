@@ -53,4 +53,10 @@ struct ClipItem: Codable, Identifiable, Hashable {
         guard let pixelWidth, let pixelHeight else { return nil }
         return "\(pixelWidth) × \(pixelHeight)"
     }
+
+    /// "1 character", "1,000 characters"; nil for images.
+    var characterCount: String? {
+        guard let count = text?.count else { return nil }
+        return count == 1 ? "1 character" : "\(count.formatted()) characters"
+    }
 }
